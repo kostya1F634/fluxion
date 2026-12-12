@@ -19,6 +19,7 @@ BarWidget {
   // no bar around it: stay visible there so the strip can be inspected.
   readonly property bool previewMode: moduleName === "preview"
   readonly property var profiles: ["power-saver", "balanced", "performance"]
+  readonly property var gpuModes: ["quiet", "balanced", "performance"]
 
   property string activeProfile: ""
   property bool available: false
@@ -31,6 +32,15 @@ BarWidget {
   // Invalidates a get result that left before a set began, so a slow query
   // cannot paint the old profile over a switch that already succeeded.
   property int queryToken: 0
+
+  // CPU/GPU telemetry and capability flags from scripts/stats.sh.
+  property var statsInfo: ({})
+  property bool gpuSwitching: false
+  property bool gpuSwitchFailed: false
+  property string pendingGpuMode: ""
+  property bool boostBusy: false
+  property bool boostFailed: false
+  property bool boostPending: false
 
   // Bar display options, stored in this widget's shell.json entry. The local
   // object keeps two quick toggles from racing on a stale `settings` echo:
@@ -46,7 +56,9 @@ BarWidget {
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   readonly property string currentLabel: root.profileLabel(root.shownProfile)
-  readonly property string tooltipText: strings.t("tlp.tooltip").arg(root.currentLabel)
+  readonly property string tooltipText: root.available
+    ? strings.t("tlp.tooltip").arg(root.currentLabel)
+    : strings.t("tlp.unavailable")
 
   readonly property bool batteryPresent: {
     var device = UPower.displayDevice
@@ -120,15 +132,35 @@ BarWidget {
     if (atLimit || !isFinite(watts) || watts < 0.05) return "0 W"
     return Commons.I18n.formatNumber(watts, 1) + " W"
   }
-  readonly property string barLabel: {
-    if (root.vertical) return ""
-    var parts = []
-    if (root.showPercentage && root.batteryPercentText !== "") parts.push(root.batteryPercentText)
-    if (root.showWatts && root.powerText !== "") parts.push(root.powerText)
-    return parts.join(" ")
-  }
   readonly property var chargingIcons: ["󰢜", "󰂆", "󰂇", "󰂈", "󰢝", "󰂉", "󰢞", "󰂊", "󰂋", "󰂅"]
   readonly property var batteryIcons: ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"]
+
+  // ---- CPU / GPU telemetry and capability checks ----
+  readonly property string cpuVendor: String(root.statsInfo.cpu_vendor || "")
+  readonly property string gpuMode: String(root.statsInfo.platform_profile || "")
+  readonly property string gpuModeChoices: String(root.statsInfo.platform_choices || "")
+  readonly property bool asusctlAvailable: String(root.statsInfo.asusctl_available || "") === "1"
+  // GPU power modes need an AMD platform, asusctl, and all three choices.
+  readonly property bool gpuModesAvailable: {
+    if (root.cpuVendor !== "AuthenticAMD" || !root.asusctlAvailable) return false
+    if (root.gpuMode === "") return false
+    var choices = root.gpuModeChoices.trim().split(/\s+/)
+    return choices.indexOf("quiet") !== -1
+      && choices.indexOf("balanced") !== -1
+      && choices.indexOf("performance") !== -1
+  }
+  readonly property string boostBackend: String(root.statsInfo.boost_backend || "")
+  readonly property bool boostAvailable: root.boostBackend === "intel" || root.boostBackend === "cpufreq"
+  readonly property bool boostEnabled: String(root.statsInfo.boost_enabled || "") === "1"
+  readonly property string cpuTempText: root.formatTemperature(root.statsInfo.cpu_temp_mc)
+  readonly property string cpuFreqText: root.formatCpuFrequency(root.statsInfo.cpu_freq_khz)
+  readonly property string gpuTempText: root.formatTemperature(root.statsInfo.gpu_temp_mc)
+  readonly property string gpuFreqText: root.formatGpuFrequency(root.statsInfo.gpu_freq_hz)
+  readonly property string statsScript: {
+    var url = String(Qt.resolvedUrl("scripts/stats.sh"))
+    if (url.indexOf("file://") === 0) url = url.substring(7)
+    try { return decodeURIComponent(url) } catch (e) { return url }
+  }
 
   Commons.Translations {
     id: strings
@@ -195,7 +227,7 @@ BarWidget {
     batteryProc.running = true
   }
 
-  function applyBatteryInfo(raw) {
+  function parseTabbed(raw) {
     var text = String(raw || "")
     if (text.length > 8192) text = text.substring(0, 8192)
     var next = {}
@@ -208,7 +240,98 @@ BarWidget {
       if (key.length === 0 || key.length > 64 || value.length > 512) continue
       next[key] = value
     }
+    return next
+  }
+
+  function applyBatteryInfo(raw) {
+    var next = root.parseTabbed(raw)
     if (Object.keys(next).length > 0) root.batteryInfo = next
+  }
+
+  function refreshStats() {
+    if (statsProc.running) return
+    statsProc.running = true
+  }
+
+  function applyStats(raw) {
+    var next = root.parseTabbed(raw)
+    if (Object.keys(next).length > 0) root.statsInfo = next
+  }
+
+  function formatTemperature(milliC) {
+    var value = Number(milliC)
+    if (!isFinite(value) || value <= 0) return "—"
+    return Commons.I18n.formatNumber(Math.round(value / 1000)) + " °C"
+  }
+
+  function formatCpuFrequency(khz) {
+    var value = Number(khz)
+    if (!isFinite(value) || value <= 0) return "—"
+    return Commons.I18n.formatNumber(value / 1000000, 2) + " GHz"
+  }
+
+  function formatGpuFrequency(hz) {
+    var value = Number(hz)
+    if (!isFinite(value) || value <= 0) return "—"
+    return Commons.I18n.formatNumber(value / 1000000000, 2) + " GHz"
+  }
+
+  function gpuModeLabel(mode) {
+    switch (mode) {
+      case "quiet": return strings.t("gpu.quiet")
+      case "performance": return strings.t("gpu.performance")
+      default: return strings.t("gpu.balanced")
+    }
+  }
+
+  function gpuModeIcon(mode) {
+    switch (mode) {
+      case "quiet": return "󰌪"
+      case "performance": return "󰓅"
+      default: return "󰊚"
+    }
+  }
+
+  function gpuModeName(mode) {
+    switch (mode) {
+      case "quiet": return "Quiet"
+      case "performance": return "Performance"
+      default: return "Balanced"
+    }
+  }
+
+  function setGpuMode(mode) {
+    if (!root.gpuModesAvailable || root.gpuSwitching) return
+    if (root.gpuModes.indexOf(String(mode)) === -1) return
+    root.gpuSwitchFailed = false
+    root.gpuSwitching = true
+    root.pendingGpuMode = mode
+    gpuActionProc.command = ["asusctl", "profile", "set", root.gpuModeName(mode)]
+    gpuActionProc.running = true
+  }
+
+  function boostCommand(enabled) {
+    var path = ""
+    var value = ""
+    if (root.boostBackend === "intel") {
+      path = "/sys/devices/system/cpu/intel_pstate/no_turbo"
+      value = enabled ? "0" : "1"
+    } else if (root.boostBackend === "cpufreq") {
+      path = "/sys/devices/system/cpu/cpufreq/boost"
+      value = enabled ? "1" : "0"
+    } else {
+      return []
+    }
+    return ["pkexec", "/usr/bin/bash", "-c", "printf " + value + " > " + path]
+  }
+
+  function toggleBoost() {
+    if (!root.boostAvailable || root.boostBusy) return
+    root.boostFailed = false
+    root.boostBusy = true
+    root.boostPending = !root.boostEnabled
+    boostActionProc.command = root.boostCommand(root.boostPending)
+    boostActionProc.running = true
   }
 
   function syncFromService() {
@@ -240,11 +363,11 @@ BarWidget {
   }
 
   function openTab(tab) {
-    if (!root.available && !root.previewMode) return
     root.currentTab = tab
     root.opened = true
     root.switchFailed = false
     root.refreshProfile()
+    root.refreshStats()
   }
 
   function open() {
@@ -287,7 +410,6 @@ BarWidget {
   function profileQueryFailed() {
     if (root.switching) return
     root.available = false
-    root.close()
   }
 
   function setProfile(name) {
@@ -307,10 +429,7 @@ BarWidget {
   }
 
   function cycleStep(delta) {
-    if (!root.available) {
-      root.refreshProfile()
-      return
-    }
+    if (!root.available) return
     if (root.switching || delta === 0) return
     var count = root.profiles.length
     var index = root.profiles.indexOf(root.activeProfile)
@@ -334,6 +453,7 @@ BarWidget {
     if (root.previewMode) root.available = true
     root.syncFromService()
     root.refreshProfile()
+    root.refreshStats()
   }
 
   Connections {
@@ -344,13 +464,112 @@ BarWidget {
     }
   }
 
-  visible: root.previewMode || root.available
-  implicitWidth: visible ? button.implicitWidth : 0
-  implicitHeight: visible ? button.implicitHeight : 0
+  visible: true
+  implicitWidth: barRow.implicitWidth
+  implicitHeight: barRow.implicitHeight
 
   Accessible.role: Accessible.Button
   Accessible.name: root.tooltipText
   Accessible.onPressAction: root.toggle()
+
+  Row {
+    id: barRow
+    anchors.centerIn: parent
+    width: implicitWidth
+    height: implicitHeight
+    spacing: Style.space(4)
+
+    // Watts first, then the mode icon, then the charge left.
+    Item {
+      id: wattsItem
+      visible: root.showWatts && !root.vertical && root.powerText !== ""
+      implicitWidth: visible ? wattsLabel.implicitWidth : 0
+      implicitHeight: root.barSize
+      width: implicitWidth
+      height: implicitHeight
+
+      Text {
+        id: wattsLabel
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: root.powerText
+        color: root.batteryColor
+        font.family: root.fontFamily
+        font.pixelSize: Style.bar.iconFont
+        renderType: Text.NativeRendering
+      }
+
+      MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onEntered: if (root.bar) root.bar.showTooltip(root, root.tooltipText)
+        onExited: if (root.bar) root.bar.hideTooltip(root)
+        onClicked: function(mouse) {
+          if (mouse.button === Qt.RightButton) root.cycleStep(1)
+          else root.toggle()
+        }
+        onWheel: function(wheel) {
+          if (wheel.angleDelta.y !== 0) root.cycleStep(wheel.angleDelta.y > 0 ? 1 : -1)
+        }
+      }
+    }
+
+    BarIconButton {
+      id: button
+      width: implicitWidth
+      height: implicitHeight
+      bar: root.bar
+      text: root.profileIcon(root.shownProfile)
+      labelText: ""
+      foreground: root.batteryColor
+      tooltipText: root.tooltipText
+      onPressed: function(mouseButton) {
+        if (mouseButton === Qt.RightButton) root.cycleStep(1)
+        else root.toggle()
+      }
+      onWheelMoved: function(delta) {
+        if (delta !== 0) root.cycleStep(delta > 0 ? 1 : -1)
+      }
+    }
+
+    Item {
+      id: percentItem
+      visible: root.showPercentage && !root.vertical && root.batteryPercentText !== ""
+      implicitWidth: visible ? percentLabel.implicitWidth : 0
+      implicitHeight: root.barSize
+      width: implicitWidth
+      height: implicitHeight
+
+      Text {
+        id: percentLabel
+        anchors.verticalCenter: parent.verticalCenter
+        textFormat: Text.PlainText
+        text: root.batteryPercentText
+        color: root.batteryColor
+        font.family: root.fontFamily
+        font.pixelSize: Style.bar.iconFont
+        renderType: Text.NativeRendering
+      }
+
+      MouseArea {
+        anchors.fill: parent
+        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onEntered: if (root.bar) root.bar.showTooltip(root, root.tooltipText)
+        onExited: if (root.bar) root.bar.hideTooltip(root)
+        onClicked: function(mouse) {
+          if (mouse.button === Qt.RightButton) root.cycleStep(1)
+          else root.toggle()
+        }
+        onWheel: function(wheel) {
+          if (wheel.angleDelta.y !== 0) root.cycleStep(wheel.angleDelta.y > 0 ? 1 : -1)
+        }
+      }
+    }
+  }
 
   ShellIpc {
     target: "kostya.tlp-power"
@@ -361,9 +580,15 @@ BarWidget {
     function cycle(): void { root.cycleStep(1) }
     function refresh(): void { root.broadcast("refreshProfile") }
     function showOverview(): void { root.openTab("overview") }
+    function showGpu(): void { root.openTab("gpu") }
+    function showCpu(): void { root.openTab("cpu") }
     function showSettings(): void { root.openTab("settings") }
     function togglePercentage(): void { root.toggleSetting("showPercentage") }
     function toggleWatts(): void { root.toggleSetting("showWatts") }
+    function gpuQuiet(): void { root.setGpuMode("quiet") }
+    function gpuBalanced(): void { root.setGpuMode("balanced") }
+    function gpuPerformance(): void { root.setGpuMode("performance") }
+    function toggleBoost(): void { root.toggleBoost() }
   }
 
   Process {
@@ -422,26 +647,63 @@ BarWidget {
     onTriggered: root.refreshBatteryInfo()
   }
 
-  BarIconButton {
-    id: button
-    anchors.fill: parent
-    bar: root.bar
-    text: root.profileIcon(root.shownProfile)
-    labelText: root.barLabel
-    foreground: root.batteryColor
-    tooltipText: root.tooltipText
-    onPressed: function(mouseButton) {
-      if (mouseButton === Qt.RightButton) root.cycleStep(1)
-      else root.toggle()
+  Process {
+    id: statsProc
+    command: ["bash", root.statsScript]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.applyStats(text)
     }
-    onWheelMoved: function(delta) {
-      if (delta !== 0) root.cycleStep(delta > 0 ? 1 : -1)
+  }
+
+  // Feeds the GPU/CPU tabs and the duplicated controls in Overview while the
+  // popup is open; the capability check is the one startup call above.
+  Timer {
+    id: statsTimer
+    interval: 2000
+    repeat: true
+    triggeredOnStart: true
+    running: root.opened
+    onTriggered: root.refreshStats()
+  }
+
+  Process {
+    id: gpuActionProc
+    onExited: function(exitCode) {
+      var target = root.pendingGpuMode
+      root.pendingGpuMode = ""
+      root.gpuSwitching = false
+      if (exitCode === 0) {
+        var next = Object.assign({}, root.statsInfo)
+        next.platform_profile = target
+        root.statsInfo = next
+        root.gpuSwitchFailed = false
+      } else {
+        root.gpuSwitchFailed = true
+      }
+      root.refreshStats()
+    }
+  }
+
+  Process {
+    id: boostActionProc
+    onExited: function(exitCode) {
+      root.boostBusy = false
+      if (exitCode === 0) {
+        var next = Object.assign({}, root.statsInfo)
+        next.boost_enabled = root.boostPending ? "1" : "0"
+        root.statsInfo = next
+        root.boostFailed = false
+      } else {
+        root.boostFailed = true
+      }
+      root.refreshStats()
     }
   }
 
   PopupCard {
     id: card
-    anchorItem: button
+    anchorItem: barRow
     bar: root.bar
     owner: root
     open: root.opened
@@ -457,6 +719,8 @@ BarWidget {
         id: tabs
         options: [
           { value: "overview", label: strings.t("tlp.tab.overview") },
+          { value: "gpu", label: strings.t("tlp.tab.gpu") },
+          { value: "cpu", label: strings.t("tlp.tab.cpu") },
           { value: "settings", label: strings.t("tlp.tab.settings") }
         ]
         value: root.currentTab
@@ -493,7 +757,7 @@ BarWidget {
                 selected: root.activeProfile === modelData
                 foreground: root.foreground
                 fontFamily: root.fontFamily
-                enabled: !root.switching
+                enabled: root.available && !root.switching
                 onClicked: root.setProfile(modelData)
               }
             }
@@ -512,10 +776,105 @@ BarWidget {
 
         Text {
           width: parent.width
+          visible: !root.available
+          textFormat: Text.PlainText
+          text: strings.t("tlp.unavailable")
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        Text {
+          width: parent.width
           visible: root.switchFailed
           textFormat: Text.PlainText
           text: strings.t("tlp.switchFailed")
           color: Commons.Color.urgent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        // GPU mode and turbo boost are repeated here under the TLP controls.
+        PanelSectionHeader {
+          text: strings.t("gpu.modeTitle")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+
+        Row {
+          id: gpuRow
+          width: parent.width
+          spacing: Style.space(6)
+
+          Repeater {
+            model: root.gpuModes
+
+            ProfileChoice {
+              required property string modelData
+              width: (gpuRow.width - gpuRow.spacing * (root.gpuModes.length - 1)) / root.gpuModes.length
+              label: root.gpuModeLabel(modelData)
+              iconText: root.gpuModeIcon(modelData)
+              selected: root.gpuMode === modelData
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              enabled: root.gpuModesAvailable && !root.gpuSwitching
+              onClicked: root.setGpuMode(modelData)
+            }
+          }
+        }
+
+        Text {
+          width: parent.width
+          visible: root.gpuSwitchFailed
+          textFormat: Text.PlainText
+          text: strings.t("gpu.modeFailed")
+          color: Commons.Color.urgent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        Text {
+          width: parent.width
+          visible: !root.gpuModesAvailable
+          textFormat: Text.PlainText
+          text: strings.t("gpu.modeUnavailable")
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        Toggle {
+          width: parent.width
+          label: strings.t("cpu.turbo")
+          checked: root.boostEnabled
+          enabled: root.boostAvailable && !root.boostBusy
+          opacity: enabled ? 1 : 0.55
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onClicked: root.toggleBoost()
+        }
+
+        Text {
+          width: parent.width
+          visible: root.boostFailed
+          textFormat: Text.PlainText
+          text: strings.t("cpu.turboFailed")
+          color: Commons.Color.urgent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        Text {
+          width: parent.width
+          visible: !root.boostAvailable
+          textFormat: Text.PlainText
+          text: strings.t("cpu.turboUnavailable")
+          color: Qt.darker(root.foreground, 1.4)
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
           wrapMode: Text.WordWrap
@@ -626,6 +985,161 @@ BarWidget {
           font.family: root.fontFamily
           font.pixelSize: Style.font.bodySmall
           wrapMode: Text.WordWrap
+        }
+      }
+
+      // ---------- GPU ----------
+      Column {
+        width: parent.width
+        spacing: Style.space(10)
+        visible: root.currentTab === "gpu"
+
+        PanelSectionHeader {
+          text: strings.t("gpu.modeTitle")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+
+        Row {
+          id: gpuTabRow
+          width: parent.width
+          spacing: Style.space(6)
+
+          Repeater {
+            model: root.gpuModes
+
+            ProfileChoice {
+              required property string modelData
+              width: (gpuTabRow.width - gpuTabRow.spacing * (root.gpuModes.length - 1)) / root.gpuModes.length
+              label: root.gpuModeLabel(modelData)
+              iconText: root.gpuModeIcon(modelData)
+              selected: root.gpuMode === modelData
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              enabled: root.gpuModesAvailable && !root.gpuSwitching
+              onClicked: root.setGpuMode(modelData)
+            }
+          }
+        }
+
+        Text {
+          width: parent.width
+          visible: root.gpuSwitchFailed
+          textFormat: Text.PlainText
+          text: strings.t("gpu.modeFailed")
+          color: Commons.Color.urgent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        Text {
+          width: parent.width
+          visible: !root.gpuModesAvailable
+          textFormat: Text.PlainText
+          text: strings.t("gpu.modeUnavailable")
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        PanelSeparator {
+          foreground: root.foreground
+        }
+
+        PanelSectionHeader {
+          text: strings.t("stats.sensors")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+
+        StatRow {
+          label: strings.t("gpu.temp")
+          value: root.gpuTempText
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        StatRow {
+          label: strings.t("gpu.freq")
+          value: root.gpuFreqText
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+      }
+
+      // ---------- CPU ----------
+      Column {
+        width: parent.width
+        spacing: Style.space(10)
+        visible: root.currentTab === "cpu"
+
+        Toggle {
+          width: parent.width
+          label: strings.t("cpu.turbo")
+          description: strings.t("cpu.turboHint")
+          checked: root.boostEnabled
+          enabled: root.boostAvailable && !root.boostBusy
+          opacity: enabled ? 1 : 0.55
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onClicked: root.toggleBoost()
+        }
+
+        Text {
+          width: parent.width
+          visible: root.boostAvailable
+          textFormat: Text.PlainText
+          text: strings.t("cpu.turboAuthHint")
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        Text {
+          width: parent.width
+          visible: root.boostFailed
+          textFormat: Text.PlainText
+          text: strings.t("cpu.turboFailed")
+          color: Commons.Color.urgent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        Text {
+          width: parent.width
+          visible: !root.boostAvailable
+          textFormat: Text.PlainText
+          text: strings.t("cpu.turboUnavailable")
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        PanelSeparator {
+          foreground: root.foreground
+        }
+
+        PanelSectionHeader {
+          text: strings.t("stats.sensors")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+
+        StatRow {
+          label: strings.t("cpu.temp")
+          value: root.cpuTempText
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        StatRow {
+          label: strings.t("cpu.freq")
+          value: root.cpuFreqText
+          foreground: root.foreground
+          fontFamily: root.fontFamily
         }
       }
 

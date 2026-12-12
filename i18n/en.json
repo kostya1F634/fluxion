@@ -1,7 +1,10 @@
 {
   "tlp.title": "TLP power mode",
   "tlp.switching": "Switching…",
+  "tlp.unavailable": "TLP is not available, so the power profiles are disabled.",
   "tlp.tab.overview": "Overview",
+  "tlp.tab.gpu": "GPU",
+  "tlp.tab.cpu": "CPU",
   "tlp.tab.settings": "Settings",
   "tlp.profile.powerSaver": "Power saver",
   "tlp.profile.balanced": "Balanced",
@@ -31,5 +34,21 @@
   "tlp.settings.percentageHint": "Show the charge left beside the TLP icon.",
   "tlp.settings.watts": "Power draw",
   "tlp.settings.wattsHint": "Show the current battery flow in watts beside the TLP icon.",
-  "tlp.settings.monitorHint": "Both readings also appear in the Overview tab."
+  "tlp.settings.monitorHint": "Both readings also appear in the Overview tab.",
+  "gpu.modeTitle": "GPU mode",
+  "gpu.quiet": "Quiet",
+  "gpu.balanced": "Balanced",
+  "gpu.performance": "Performance",
+  "gpu.temp": "Temperature",
+  "gpu.freq": "Frequency",
+  "gpu.modeUnavailable": "GPU power modes need an AMD platform profile and asusctl.",
+  "gpu.modeFailed": "Could not switch the GPU mode.",
+  "cpu.temp": "Temperature",
+  "cpu.freq": "Frequency",
+  "cpu.turbo": "Turbo boost",
+  "cpu.turboHint": "Allow the CPU to clock above its base frequency.",
+  "cpu.turboAuthHint": "The first change may ask for authentication.",
+  "cpu.turboUnavailable": "Turbo boost control is not available on this CPU.",
+  "cpu.turboFailed": "Turbo boost was not changed.",
+  "stats.sensors": "Sensors"
 }

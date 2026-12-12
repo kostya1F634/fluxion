@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "kostya.tlp-power",
   "name": "TLP Power Mode",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "kostya",
-  "description": "Switch TLP power profiles from the bar: power saver, balanced, performance",
+  "description": "TLP power profiles, battery monitor, AMD GPU modes, and CPU/GPU telemetry from the bar",
   "license": "MIT",
   "kinds": [
     "bar-widget"
@@ -14,7 +14,7 @@
   },
   "barWidget": {
     "displayName": "TLP Power Mode",
-    "description": "Power saver, balanced, and performance TLP profiles in the bar",
+    "description": "TLP profiles, battery overview, GPU modes, and CPU/GPU sensors",
     "category": "System",
     "allowMultiple": false,
     "defaultSection": "right"

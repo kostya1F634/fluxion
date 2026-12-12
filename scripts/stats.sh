@@ -1,0 +1,69 @@
+#!/bin/sh
+# Read-only telemetry for the TLP Power Mode widget: CPU/GPU temperatures and
+# frequencies, the AMD platform profile (the GPU power modes), and CPU boost.
+# Called once at startup for the capability checks and while the popup is open.
+
+# CPU vendor, used to gate the AMD platform profile controls.
+vendor=$(awk -F': ' '/^vendor_id/ { print $2; exit }' /proc/cpuinfo)
+[ -n "$vendor" ] && printf 'cpu_vendor\t%s\n' "$vendor"
+
+# Mean current core frequency, in kHz.
+freq_sum=0
+freq_count=0
+for file in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_cur_freq; do
+  [ -r "$file" ] || continue
+  value=$(cat "$file" 2>/dev/null) || continue
+  case $value in ''|*[!0-9]*) continue ;; esac
+  freq_sum=$((freq_sum + value))
+  freq_count=$((freq_count + 1))
+done
+[ "$freq_count" -gt 0 ] && printf 'cpu_freq_khz\t%d\n' $((freq_sum / freq_count))
+
+# Temperatures and frequencies by driver name; hwmon numbering is not stable.
+cpu_temp=""
+acpi_temp=""
+for hwmon in /sys/class/hwmon/hwmon*; do
+  [ -r "$hwmon/name" ] || continue
+  name=$(cat "$hwmon/name" 2>/dev/null)
+  case $name in
+    k10temp|coretemp)
+      [ -r "$hwmon/temp1_input" ] && cpu_temp=$(cat "$hwmon/temp1_input" 2>/dev/null)
+      ;;
+    acpitz)
+      [ -r "$hwmon/temp1_input" ] && acpi_temp=$(cat "$hwmon/temp1_input" 2>/dev/null)
+      ;;
+    amdgpu)
+      [ -r "$hwmon/temp1_input" ] && printf 'gpu_temp_mc\t%s\n' "$(cat "$hwmon/temp1_input" 2>/dev/null)"
+      [ -r "$hwmon/freq1_input" ] && printf 'gpu_freq_hz\t%s\n' "$(cat "$hwmon/freq1_input" 2>/dev/null)"
+      ;;
+  esac
+done
+[ -z "$cpu_temp" ] && cpu_temp=$acpi_temp
+[ -n "$cpu_temp" ] && printf 'cpu_temp_mc\t%s\n' "$cpu_temp"
+
+# CPU boost: intel_pstate inverts the flag; cpufreq/boost (AMD) does not.
+if [ -r /sys/devices/system/cpu/intel_pstate/no_turbo ]; then
+  printf 'boost_backend\tintel\n'
+  if [ "$(cat /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null)" = 1 ]; then
+    printf 'boost_enabled\t0\n'
+  else
+    printf 'boost_enabled\t1\n'
+  fi
+elif [ -r /sys/devices/system/cpu/cpufreq/boost ]; then
+  printf 'boost_backend\tcpufreq\n'
+  printf 'boost_enabled\t%s\n' "$(cat /sys/devices/system/cpu/cpufreq/boost 2>/dev/null)"
+fi
+
+# ASUS platform profile: quiet, balanced, performance. The kernel file is the
+# source of truth; asusctl applies it without root through asusd.
+if [ -r /sys/firmware/acpi/platform_profile ]; then
+  printf 'platform_profile\t%s\n' "$(cat /sys/firmware/acpi/platform_profile 2>/dev/null)"
+fi
+if [ -r /sys/firmware/acpi/platform_profile_choices ]; then
+  printf 'platform_choices\t%s\n' "$(cat /sys/firmware/acpi/platform_profile_choices 2>/dev/null)"
+fi
+if command -v asusctl >/dev/null 2>&1; then
+  printf 'asusctl_available\t1\n'
+else
+  printf 'asusctl_available\t0\n'
+fi

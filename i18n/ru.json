@@ -1,7 +1,10 @@
 {
   "tlp.title": "Режим питания TLP",
   "tlp.switching": "Переключение…",
+  "tlp.unavailable": "TLP недоступен, переключение профилей отключено.",
   "tlp.tab.overview": "Обзор",
+  "tlp.tab.gpu": "GPU",
+  "tlp.tab.cpu": "CPU",
   "tlp.tab.settings": "Настройки",
   "tlp.profile.powerSaver": "Экономия энергии",
   "tlp.profile.balanced": "Сбалансированный",
@@ -31,5 +34,21 @@
   "tlp.settings.percentageHint": "Показывать оставшийся заряд рядом с иконкой TLP.",
   "tlp.settings.watts": "Потребление",
   "tlp.settings.wattsHint": "Показывать текущий поток энергии в ваттах рядом с иконкой TLP.",
-  "tlp.settings.monitorHint": "Оба значения также показаны на вкладке «Обзор»."
+  "tlp.settings.monitorHint": "Оба значения также показаны на вкладке «Обзор».",
+  "gpu.modeTitle": "Режим GPU",
+  "gpu.quiet": "Тихий",
+  "gpu.balanced": "Баланс",
+  "gpu.performance": "Максимум",
+  "gpu.temp": "Температура",
+  "gpu.freq": "Частота",
+  "gpu.modeUnavailable": "Для режимов GPU нужен профиль платформы AMD и asusctl.",
+  "gpu.modeFailed": "Не удалось переключить режим GPU.",
+  "cpu.temp": "Температура",
+  "cpu.freq": "Частота",
+  "cpu.turbo": "Turbo Boost",
+  "cpu.turboHint": "Разрешить процессору работать выше базовой частоты.",
+  "cpu.turboAuthHint": "При первом изменении потребуется аутентификация.",
+  "cpu.turboUnavailable": "Управление Turbo Boost недоступно на этом процессоре.",
+  "cpu.turboFailed": "Не удалось изменить Turbo Boost.",
+  "stats.sensors": "Датчики"
 }

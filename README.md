@@ -1,23 +1,53 @@
 # TLP Power Mode
 
-An Omarchy bar widget for switching [TLP](https://linrunner.de/tlp/) power
-profiles: **power saver**, **balanced**, and **performance**.
+An Omarchy bar widget for [TLP](https://linrunner.de/tlp/) power profiles,
+battery monitoring, AMD GPU power modes, and CPU/GPU sensors.
 
-The icon shows the active profile. Left click opens the popup on the
-**Overview** tab, with the profile switch at the top and the battery readings
-below, plus a **Settings** tab for what the bar shows. Right click or the
-scroll wheel steps to the next profile without opening the popup. Changes made
-elsewhere (for example `tlpctl performance` in a terminal) update the widget
-immediately over D-Bus.
+The bar reads left to right as **watts, mode icon, battery percentage** when the
+labels are enabled. Left click opens the popup; right click or the scroll wheel
+steps TLP profiles. Changes made elsewhere (for example `tlpctl performance`)
+update the widget immediately over D-Bus.
 
-## Overview and settings
+## Tabs
 
-The Overview tab puts the profile switch in a row at the top, then the battery
-charge, its current flow in watts, the battery size, its health, and the time
-left at the current draw (time to full while charging). The time estimate is
-computed from the battery's actual capacity, so health is included, and it
-disappears when a charge threshold or a full battery stops the flow. The
-Settings tab adds two independent bar labels:
+- **Overview** — the TLP profile row at the top, then the GPU mode row and the
+  Turbo Boost switch, then the battery readings.
+- **GPU** — the AMD platform profile switch (quiet, balanced, performance) and
+  the GPU temperature and frequency.
+- **CPU** — the Turbo Boost switch and the CPU temperature and mean frequency.
+- **Settings** — the two optional bar labels.
+
+### GPU modes
+
+The GPU row drives the ASUS/AMD platform profile through `asusctl` (quiet,
+balanced, performance). It is enabled only when all checks pass:
+
+- the CPU vendor is `AuthenticAMD`;
+- `asusctl` is installed;
+- `/sys/firmware/acpi/platform_profile` offers all three choices.
+
+Otherwise the row is dimmed, not clickable, and a note explains why.
+
+### CPU Turbo Boost
+
+The switch reads `/sys/devices/system/cpu/cpufreq/boost` (or Intel's
+`intel_pstate/no_turbo`). Writes go through `pkexec`, so the first change can
+ask for authentication; a dismissed prompt leaves the state unchanged and
+shows an error. The switch is disabled when the CPU exposes neither interface.
+
+### Battery checks
+
+TLP itself is checked at startup: if `tlpctl get` fails, the TLP row is dimmed
+and not clickable while the GPU, CPU, and battery tabs keep working. The bar
+icon stays in place and the tooltip says TLP is unavailable.
+
+## Overview and battery
+
+The Overview shows the battery charge, its current flow in watts, the battery
+size, its health, and the time left at the current draw (time to full while
+charging). The time estimate uses the battery's actual capacity, so health is
+included, and it disappears when a charge threshold or a full battery stops the
+flow. The settings tab toggles two independent bar labels:
 
 - **Battery percentage** — `79%` beside the TLP icon.
 - **Power draw** — `7.4 W` while discharging and `15.2 W` while charging,
@@ -46,20 +76,22 @@ omarchy bar set kostya.tlp-power showWatts true
 
 ## Requirements
 
-- TLP 1.11 or newer with `tlp-pd` running. Switching uses `tlpctl`, which talks
-  to the daemon, so it needs neither root nor a terminal.
+- TLP 1.11 or newer with `tlp-pd` running for the profile row.
+- `asusctl` with an AMD/ASUS platform profile for the GPU modes.
 - UPower for the battery readings (installed with Omarchy).
+- `pkexec` for changing CPU Turbo Boost.
 - No extra packages.
 
 ## Usage
 
-- **Left click** — open the Overview and Settings popup.
-- **Right click** — switch to the next profile.
-- **Scroll** — step through the profiles.
-- **IPC** — `omarchy-shell kostya.tlp-power toggle|cycle|refresh|showOverview|showSettings|togglePercentage|toggleWatts`.
+- **Left click** — open the popup.
+- **Right click** — switch to the next TLP profile.
+- **Scroll** — step through the TLP profiles.
+- **IPC** — `omarchy-shell kostya.tlp-power toggle|cycle|refresh|showOverview|showGpu|showCpu|showSettings|gpuQuiet|gpuBalanced|gpuPerformance|toggleBoost|togglePercentage|toggleWatts`.
 
-The active profile is TLP's own, chosen by `tlp-pd`; the widget keeps no
-separate profile setting.
+The active TLP profile is TLP's own, chosen by `tlp-pd`; the widget keeps no
+separate profile setting. The GPU mode is the platform profile, so it follows
+changes made with `asusctl` or `powerprofilesctl` while the popup is open.
 
 ## Install
 
@@ -68,11 +100,18 @@ omarchy plugin validate ~/.config/omarchy/plugins/kostya.tlp-power
 omarchy plugin enable kostya.tlp-power --section right
 ```
 
-If the widget is invisible, TLP is not installed or `tlp-pd` is not running:
+If the TLP row is dimmed, check the daemon:
 
 ```bash
 systemctl status tlp-pd
 tlpctl get
+```
+
+If the GPU row is dimmed, check the platform profile and `asusctl`:
+
+```bash
+cat /sys/firmware/acpi/platform_profile_choices
+asusctl profile get
 ```
 
 ## Uninstall
