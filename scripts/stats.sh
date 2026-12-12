@@ -67,3 +67,37 @@ if command -v asusctl >/dev/null 2>&1; then
 else
   printf 'asusctl_available\t0\n'
 fi
+
+# Model and hibernation readiness, for the Diag tab.
+model=$(awk -F': ' '/^model name/ { print $2; exit }' /proc/cpuinfo)
+[ -n "$model" ] && printf 'cpu_model\t%s\n' "$model"
+
+mem_kb=$(awk '/MemTotal/ { print $2; exit }' /proc/meminfo 2>/dev/null)
+swap_kb=$(awk 'NR > 1 && $1 !~ /zram/ { sum += $3 } END { printf "%d", sum + 0 }' /proc/swaps 2>/dev/null)
+[ -n "$mem_kb" ] && printf 'mem_total_kb\t%s\n' "$mem_kb"
+printf 'swap_total_kb\t%s\n' "${swap_kb:-0}"
+if [ "${swap_kb:-0}" -ge "${mem_kb:-0}" ] && [ "${mem_kb:-0}" -gt 0 ]; then
+  printf 'hibernate_swap_ok\t1\n'
+else
+  printf 'hibernate_swap_ok\t0\n'
+fi
+if grep -qw disk /sys/power/state 2>/dev/null; then
+  printf 'hibernate_state\t1\n'
+else
+  printf 'hibernate_state\t0\n'
+fi
+if grep -q 'resume=' /proc/cmdline 2>/dev/null; then
+  printf 'hibernate_resume\t1\n'
+else
+  printf 'hibernate_resume\t0\n'
+fi
+if grep -Eq '^HOOKS=.*(systemd|resume)' /etc/mkinitcpio.conf 2>/dev/null; then
+  printf 'hibernate_initramfs\t1\n'
+else
+  printf 'hibernate_initramfs\t0\n'
+fi
+if [ -e /usr/lib/systemd/system/systemd-hibernate.service ]; then
+  printf 'hibernate_service\t1\n'
+else
+  printf 'hibernate_service\t0\n'
+fi

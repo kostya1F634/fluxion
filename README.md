@@ -15,6 +15,10 @@ update the widget immediately over D-Bus.
 - **GPU** — the AMD platform profile switch (quiet, balanced, performance) and
   the GPU temperature and frequency.
 - **CPU** — the Turbo Boost switch and the CPU temperature and mean frequency.
+- **Advanced** — the battery charge limit with its threshold, and a read-only
+  platform profile summary.
+- **Diag.** — hibernation readiness (S4 state, swap, resume argument, initramfs
+  hook, hibernate service) and the TLP/GPU/CPU system summary.
 - **Settings** — the two optional bar labels.
 
 ### GPU modes
@@ -40,6 +44,19 @@ shows an error. The switch is disabled when the CPU exposes neither interface.
 TLP itself is checked at startup: if `tlpctl get` fails, the TLP row is dimmed
 and not clickable while the GPU, CPU, and battery tabs keep working. The bar
 icon stays in place and the tooltip says TLP is unavailable.
+
+### Battery protection (Advanced)
+
+The Advanced tab toggles the hardware charge limit through
+`omarchy-battery-limit` and shows the configured threshold. The switch is
+disabled when the battery does not support a charge limit.
+
+### Diag.
+
+The Diag. tab checks the pieces hibernation needs and shows whether the system
+is ready: S4 in `/sys/power/state`, swap at least as large as RAM, the
+`resume=` kernel argument, an initramfs resume hook, and the hibernate service.
+It also lists the active TLP and GPU modes, CPU boost, and the platform choices.
 
 ## Overview and battery
 
@@ -87,7 +104,7 @@ omarchy bar set kostya.tlp-power showWatts true
 - **Left click** — open the popup.
 - **Right click** — switch to the next TLP profile.
 - **Scroll** — step through the TLP profiles.
-- **IPC** — `omarchy-shell kostya.tlp-power toggle|cycle|refresh|showOverview|showGpu|showCpu|showSettings|gpuQuiet|gpuBalanced|gpuPerformance|toggleBoost|togglePercentage|toggleWatts`.
+- **IPC** — `omarchy-shell kostya.tlp-power toggle|cycle|refresh|showOverview|showGpu|showCpu|showAdvanced|showDiag|showSettings|gpuQuiet|gpuBalanced|gpuPerformance|toggleBoost|toggleChargeLimit|togglePercentage|toggleWatts`.
 
 The active TLP profile is TLP's own, chosen by `tlp-pd`; the widget keeps no
 separate profile setting. The GPU mode is the platform profile, so it follows

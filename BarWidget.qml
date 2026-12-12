@@ -41,6 +41,8 @@ BarWidget {
   property bool boostBusy: false
   property bool boostFailed: false
   property bool boostPending: false
+  property bool limitBusy: false
+  property bool limitFailed: false
 
   // Bar display options, stored in this widget's shell.json entry. The local
   // object keeps two quick toggles from racing on a stale `settings` echo:
@@ -107,6 +109,17 @@ BarWidget {
   readonly property string batteryTimeLabel: root.batteryInfo.state === "charging"
     ? strings.t("tlp.overview.timeToFull")
     : strings.t("tlp.overview.timeLeft")
+  readonly property bool batteryLimitSupported: String(root.batteryInfo.limit_supported || "") === "1"
+  readonly property bool batteryLimitOn: {
+    var state = String(root.batteryInfo.limit_state || "")
+    return state === "on" || state === "once"
+  }
+  readonly property string batteryLimitThreshold: {
+    var threshold = String(root.batteryInfo.threshold || "")
+    if (threshold !== "") return threshold
+    var end = String(root.batteryInfo.limit_end || "")
+    return end !== "" ? end + "%" : "—"
+  }
   readonly property string overviewPercentText: root.batteryPercentText !== ""
     ? root.batteryPercentText
     : String(root.batteryInfo.percentage || "")
@@ -156,6 +169,21 @@ BarWidget {
   readonly property string cpuFreqText: root.formatCpuFrequency(root.statsInfo.cpu_freq_khz)
   readonly property string gpuTempText: root.formatTemperature(root.statsInfo.gpu_temp_mc)
   readonly property string gpuFreqText: root.formatGpuFrequency(root.statsInfo.gpu_freq_hz)
+  readonly property bool hibernateState: String(root.statsInfo.hibernate_state || "") === "1"
+  readonly property bool hibernateSwap: String(root.statsInfo.hibernate_swap_ok || "") === "1"
+  readonly property bool hibernateResume: String(root.statsInfo.hibernate_resume || "") === "1"
+  readonly property bool hibernateInitramfs: String(root.statsInfo.hibernate_initramfs || "") === "1"
+  readonly property bool hibernateService: String(root.statsInfo.hibernate_service || "") === "1"
+  readonly property bool hibernationReady: root.hibernateState && root.hibernateSwap
+    && root.hibernateResume && root.hibernateInitramfs && root.hibernateService
+  readonly property string swapText: {
+    var swap = Number(root.statsInfo.swap_total_kb)
+    var mem = Number(root.statsInfo.mem_total_kb)
+    if (!isFinite(swap) || swap <= 0) return "—"
+    var swapGib = Commons.I18n.formatNumber(swap / 1048576, 1)
+    if (!isFinite(mem) || mem <= 0) return swapGib + " GiB"
+    return swapGib + " / " + Commons.I18n.formatNumber(mem / 1048576, 1) + " GiB"
+  }
   readonly property string statsScript: {
     var url = String(Qt.resolvedUrl("scripts/stats.sh"))
     if (url.indexOf("file://") === 0) url = url.substring(7)
@@ -332,6 +360,14 @@ BarWidget {
     root.boostPending = !root.boostEnabled
     boostActionProc.command = root.boostCommand(root.boostPending)
     boostActionProc.running = true
+  }
+
+  function toggleBatteryLimit() {
+    if (!root.batteryLimitSupported || root.limitBusy) return
+    root.limitFailed = false
+    root.limitBusy = true
+    limitActionProc.command = ["omarchy-battery-limit", root.batteryLimitOn ? "off" : "on"]
+    limitActionProc.running = true
   }
 
   function syncFromService() {
@@ -582,6 +618,8 @@ BarWidget {
     function showOverview(): void { root.openTab("overview") }
     function showGpu(): void { root.openTab("gpu") }
     function showCpu(): void { root.openTab("cpu") }
+    function showAdvanced(): void { root.openTab("advanced") }
+    function showDiag(): void { root.openTab("diagnostics") }
     function showSettings(): void { root.openTab("settings") }
     function togglePercentage(): void { root.toggleSetting("showPercentage") }
     function toggleWatts(): void { root.toggleSetting("showWatts") }
@@ -589,6 +627,7 @@ BarWidget {
     function gpuBalanced(): void { root.setGpuMode("balanced") }
     function gpuPerformance(): void { root.setGpuMode("performance") }
     function toggleBoost(): void { root.toggleBoost() }
+    function toggleChargeLimit(): void { root.toggleBatteryLimit() }
   }
 
   Process {
@@ -643,7 +682,7 @@ BarWidget {
     interval: 2000
     repeat: true
     triggeredOnStart: true
-    running: root.opened && root.currentTab === "overview"
+    running: root.opened && (root.currentTab === "overview" || root.currentTab === "advanced")
     onTriggered: root.refreshBatteryInfo()
   }
 
@@ -701,13 +740,22 @@ BarWidget {
     }
   }
 
+  Process {
+    id: limitActionProc
+    onExited: function(exitCode) {
+      root.limitBusy = false
+      if (exitCode !== 0) root.limitFailed = true
+      root.refreshBatteryInfo()
+    }
+  }
+
   PopupCard {
     id: card
     anchorItem: barRow
     bar: root.bar
     owner: root
     open: root.opened
-    contentWidth: card.fittedContentWidth(Style.space(288))
+    contentWidth: card.fittedContentWidth(Style.space(420))
     contentHeight: card.fittedContentHeight(contentColumn.implicitHeight)
 
     Column {
@@ -721,6 +769,8 @@ BarWidget {
           { value: "overview", label: strings.t("tlp.tab.overview") },
           { value: "gpu", label: strings.t("tlp.tab.gpu") },
           { value: "cpu", label: strings.t("tlp.tab.cpu") },
+          { value: "advanced", label: strings.t("tlp.tab.advanced") },
+          { value: "diagnostics", label: strings.t("tlp.tab.diag") },
           { value: "settings", label: strings.t("tlp.tab.settings") }
         ]
         value: root.currentTab
@@ -1143,6 +1193,203 @@ BarWidget {
         }
       }
 
+      // ---------- Advanced: battery protection and platform summary ----------
+      Column {
+        width: parent.width
+        spacing: Style.space(10)
+        visible: root.currentTab === "advanced"
+
+        PanelSectionHeader {
+          text: strings.t("advanced.batteryTitle")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+
+        Toggle {
+          width: parent.width
+          label: strings.t("advanced.chargeLimit")
+          description: strings.t("advanced.chargeLimitHint")
+          checked: root.batteryLimitOn
+          enabled: root.batteryLimitSupported && !root.limitBusy
+          opacity: enabled ? 1 : 0.55
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onClicked: root.toggleBatteryLimit()
+        }
+
+        StatRow {
+          visible: root.batteryLimitSupported
+          label: strings.t("advanced.threshold")
+          value: root.batteryLimitThreshold
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+
+        Text {
+          width: parent.width
+          visible: root.limitFailed
+          textFormat: Text.PlainText
+          text: strings.t("advanced.limitFailed")
+          color: Commons.Color.urgent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        Text {
+          width: parent.width
+          visible: !root.batteryLimitSupported
+          textFormat: Text.PlainText
+          text: strings.t("advanced.limitUnsupported")
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        PanelSeparator {
+          foreground: root.foreground
+        }
+
+        PanelSectionHeader {
+          text: strings.t("advanced.platformTitle")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+
+        StatRow {
+          label: strings.t("advanced.platformProfile")
+          value: root.gpuMode !== "" ? root.gpuModeLabel(root.gpuMode) : "—"
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        StatRow {
+          label: strings.t("advanced.platformChoices")
+          value: root.gpuModeChoices !== "" ? root.gpuModeChoices : "—"
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+
+        Text {
+          width: parent.width
+          textFormat: Text.PlainText
+          text: strings.t("advanced.platformHint")
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+      }
+
+      // ---------- Diagnostics ----------
+      Column {
+        width: parent.width
+        spacing: Style.space(10)
+        visible: root.currentTab === "diagnostics"
+
+        PanelSectionHeader {
+          text: strings.t("diag.hibernation")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+
+        Text {
+          width: parent.width
+          textFormat: Text.PlainText
+          text: root.hibernationReady ? strings.t("diag.ready") : strings.t("diag.notReady")
+          color: root.hibernationReady ? Commons.Color.accent : Commons.Color.urgent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.title
+          font.bold: true
+        }
+
+        DiagRow {
+          ok: root.hibernateState
+          label: strings.t("diag.s4")
+          detail: root.hibernateState ? strings.t("diag.s4Ok") : strings.t("diag.s4No")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        DiagRow {
+          ok: root.hibernateSwap
+          label: strings.t("diag.swap")
+          detail: root.swapText
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        DiagRow {
+          ok: root.hibernateResume
+          label: strings.t("diag.resume")
+          detail: root.hibernateResume ? strings.t("diag.resumeOk") : strings.t("diag.resumeNo")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        DiagRow {
+          ok: root.hibernateInitramfs
+          label: strings.t("diag.initramfs")
+          detail: root.hibernateInitramfs ? strings.t("diag.initramfsOk") : strings.t("diag.initramfsNo")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        DiagRow {
+          ok: root.hibernateService
+          label: strings.t("diag.service")
+          detail: root.hibernateService ? strings.t("diag.serviceOk") : strings.t("diag.serviceNo")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+
+        PanelSeparator {
+          foreground: root.foreground
+        }
+
+        PanelSectionHeader {
+          text: strings.t("diag.system")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+
+        StatRow {
+          label: strings.t("diag.cpu")
+          value: String(root.statsInfo.cpu_model || root.cpuVendor || "—")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        StatRow {
+          label: strings.t("diag.tlp")
+          value: root.available ? strings.t("diag.available") : strings.t("diag.unavailable")
+          foreground: root.foreground
+          valueColor: root.available ? Commons.Color.accent : Commons.Color.urgent
+          fontFamily: root.fontFamily
+        }
+        StatRow {
+          label: strings.t("diag.tlpProfile")
+          value: root.activeProfile !== "" ? root.currentLabel : "—"
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        StatRow {
+          label: strings.t("diag.gpuMode")
+          value: root.gpuMode !== "" ? root.gpuModeLabel(root.gpuMode) : "—"
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        StatRow {
+          label: strings.t("diag.boost")
+          value: root.boostAvailable
+            ? (root.boostEnabled ? strings.t("diag.enabled") : strings.t("diag.disabled"))
+            : "—"
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        StatRow {
+          label: strings.t("diag.choices")
+          value: root.gpuModeChoices !== "" ? root.gpuModeChoices : "—"
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+      }
+
       // ---------- Settings ----------
       Column {
         width: parent.width
@@ -1252,6 +1499,51 @@ BarWidget {
     Accessible.onPressAction: choice.clicked()
   }
 
+  component DiagRow: Row {
+    id: diag
+
+    property bool ok: false
+    property string label: ""
+    property string detail: ""
+    property color foreground: Commons.Color.popups.text
+    property string fontFamily: Style.font.family
+
+    width: parent ? parent.width : 0
+    spacing: Style.space(8)
+
+    Text {
+      textFormat: Text.PlainText
+      text: diag.ok ? "✓" : "✗"
+      color: diag.ok ? Commons.Color.accent : Commons.Color.urgent
+      font.family: diag.fontFamily
+      font.pixelSize: Style.font.body
+      width: Style.space(16)
+    }
+
+    Column {
+      width: diag.width - Style.space(24)
+      spacing: Style.space(1)
+
+      Text {
+        width: parent.width
+        textFormat: Text.PlainText
+        text: diag.label
+        color: diag.foreground
+        font.family: diag.fontFamily
+        font.pixelSize: Style.font.body
+      }
+      Text {
+        width: parent.width
+        textFormat: Text.PlainText
+        text: diag.detail
+        color: Qt.darker(diag.foreground, 1.4)
+        font.family: diag.fontFamily
+        font.pixelSize: Style.font.caption
+        wrapMode: Text.WordWrap
+      }
+    }
+  }
+
   component StatRow: Item {
     id: stat
 
@@ -1269,6 +1561,8 @@ BarWidget {
       textFormat: Text.PlainText
       anchors.left: parent.left
       anchors.verticalCenter: parent.verticalCenter
+      width: Math.max(0, stat.width * 0.45)
+      elide: Text.ElideRight
       text: stat.label
       color: Qt.darker(stat.foreground, 1.4)
       font.family: stat.fontFamily
@@ -1280,6 +1574,9 @@ BarWidget {
       textFormat: Text.PlainText
       anchors.right: parent.right
       anchors.verticalCenter: parent.verticalCenter
+      width: Math.max(0, stat.width * 0.55 - Style.space(8))
+      horizontalAlignment: Text.AlignRight
+      elide: Text.ElideRight
       text: stat.value
       color: stat.valueColor
       font.family: stat.fontFamily
