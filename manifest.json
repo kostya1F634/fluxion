@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "kostya.tlp-power",
+  "name": "TLP Power Mode",
+  "version": "1.0.0",
+  "author": "kostya",
+  "description": "Switch TLP power profiles from the bar: power saver, balanced, performance",
+  "license": "MIT",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "TLP Power Mode",
+    "description": "Power saver, balanced, and performance TLP profiles in the bar",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
