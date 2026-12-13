@@ -1,0 +1,16 @@
+# Editor and OS noise
+.DS_Store
+*~
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# QML/JS build and runtime artifacts
+*.qmlc
+*.jsc
+*.log
+*.tmp
+*.bak
+*.orig
+*.rej
