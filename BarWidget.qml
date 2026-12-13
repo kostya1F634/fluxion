@@ -94,6 +94,7 @@ BarWidget {
   // is counted at what it really holds. The bar labels keep using UPower's
   // reactive values, which need no polling.
   property var batteryInfo: ({})
+  property var batteryRateInfo: ({})
   readonly property string batterySizeText: root.batteryInfo.size
     ? String(root.batteryInfo.size).replace(/([0-9])Wh$/, "$1 Wh")
     : ""
@@ -134,14 +135,28 @@ BarWidget {
   // The battery's flow in watts: consumption on battery, charge input on AC.
   // A full battery or a charge threshold (80%, 100%, as configured) means no
   // flow, even if UPower reports a trickle, so that reads as 0 W.
+  readonly property real batterySysfsWatts: {
+    var rate = Number(root.batteryRateInfo.battery_rate_w)
+    return isFinite(rate) && root.batteryRateInfo.battery_rate_w !== undefined ? rate : -1
+  }
   readonly property string powerText: {
     var device = UPower.displayDevice
     if (!(device && device.isPresent)) return ""
-    var watts = Math.abs(Number(device.changeRate) || 0)
-    var atLimit = device.state === UPowerDeviceState.FullyCharged
-      || device.state === UPowerDeviceState.PendingCharge
-      || device.state === UPowerDeviceState.Empty
-      || (!UPower.onBattery && root.batteryFraction >= 0.995)
+    var watts = root.batterySysfsWatts >= 0
+      ? root.batterySysfsWatts
+      : Math.abs(Number(device.changeRate) || 0)
+    var sysfsStatus = String(root.batteryRateInfo.battery_status || "")
+    var atLimit
+    if (sysfsStatus !== "") {
+      // The sysfs status changes at the charge threshold before UPower's state
+      // catches up, so it decides whether anything is flowing.
+      atLimit = sysfsStatus !== "Charging" && sysfsStatus !== "Discharging"
+    } else {
+      atLimit = device.state === UPowerDeviceState.FullyCharged
+        || device.state === UPowerDeviceState.PendingCharge
+        || device.state === UPowerDeviceState.Empty
+        || (!UPower.onBattery && root.batteryFraction >= 0.995)
+    }
     if (atLimit || !isFinite(watts) || watts < 0.05) return "0 W"
     return Commons.I18n.formatNumber(watts, 1) + " W"
   }
@@ -186,6 +201,11 @@ BarWidget {
   }
   readonly property string statsScript: {
     var url = String(Qt.resolvedUrl("scripts/stats.sh"))
+    if (url.indexOf("file://") === 0) url = url.substring(7)
+    try { return decodeURIComponent(url) } catch (e) { return url }
+  }
+  readonly property string batteryRateScript: {
+    var url = String(Qt.resolvedUrl("scripts/battery-rate.sh"))
     if (url.indexOf("file://") === 0) url = url.substring(7)
     try { return decodeURIComponent(url) } catch (e) { return url }
   }
@@ -274,6 +294,16 @@ BarWidget {
   function applyBatteryInfo(raw) {
     var next = root.parseTabbed(raw)
     if (Object.keys(next).length > 0) root.batteryInfo = next
+  }
+
+  function refreshBatteryRate() {
+    if (batteryRateProc.running) return
+    batteryRateProc.running = true
+  }
+
+  function applyBatteryRate(raw) {
+    var next = root.parseTabbed(raw)
+    if (Object.keys(next).length > 0) root.batteryRateInfo = next
   }
 
   function refreshStats() {
@@ -675,8 +705,8 @@ BarWidget {
     }
   }
 
-  // Only polls while the Overview is on screen; the settings tab and a closed
-  // popup leave it idle.
+  // Only polls while the Overview or Advanced is on screen; the other tabs and
+  // a closed popup leave it idle.
   Timer {
     id: batteryTimer
     interval: 2000
@@ -684,6 +714,26 @@ BarWidget {
     triggeredOnStart: true
     running: root.opened && (root.currentTab === "overview" || root.currentTab === "advanced")
     onTriggered: root.refreshBatteryInfo()
+  }
+
+  Process {
+    id: batteryRateProc
+    command: ["bash", root.batteryRateScript]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.applyBatteryRate(text)
+    }
+  }
+
+  // Keeps the bar's watt label on the instantaneous sysfs rate. It runs only
+  // while the label is shown or the popup is open.
+  Timer {
+    id: batteryRateTimer
+    interval: 5000
+    repeat: true
+    triggeredOnStart: true
+    running: root.showWatts || root.opened
+    onTriggered: root.refreshBatteryRate()
   }
 
   Process {

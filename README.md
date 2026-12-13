@@ -70,9 +70,11 @@ flow. The settings tab toggles two independent bar labels:
 - **Power draw** — `7.4 W` while discharging and `15.2 W` while charging,
   `0 W` at a full battery or at the configured charge threshold (80%, 100%).
 
-Both read live from UPower and also appear in the Overview tab whether the bar
-labels are on or not. In a vertical bar the icon stays compact and the labels
-are hidden.
+Both read live and also appear in the Overview tab whether the bar labels are
+on or not. The percentage comes from UPower; the watt label uses the
+instantaneous sysfs rate while it is shown, with UPower as its fallback, so it
+does not trail a charge by a minute. In a vertical bar the icon stays compact
+and the labels are hidden.
 
 ## Colour
 
