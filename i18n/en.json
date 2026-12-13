@@ -54,7 +54,7 @@
   "tlp.settings.orderCharge": "Charge",
   "tlp.settings.orderHint": "Move the elements shown in the bar.",
   "tlp.settings.monitorHint": "Both readings also appear in the Overview tab.",
-  "tlp.settings.verticalHint": "Vertical bar: the watt and charge labels are hidden; the mode, GPU, and Turbo icons stack vertically.",
+  "tlp.settings.verticalHint": "Vertical bar: the watt and charge labels rotate 90° and stack with the mode, GPU, and Turbo icons.",
   "gpu.modeTitle": "GPU mode",
   "gpu.quiet": "Quiet",
   "gpu.balanced": "Balanced",

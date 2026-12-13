@@ -37,11 +37,11 @@ into view.
 
 Fluxion reads the host bar's `vertical` and `position` automatically. On a
 horizontal bar it lays the icons and labels out in a row; on a vertical bar it
-stacks the mode, GPU, and Turbo icons in one column and hides the watt and
-charge text labels, which do not fit the bar's width. The popup opens on the
-opposite side of the bar and is clamped to the screen. No orientation setting
-is needed: moving the bar between top, bottom, left, and right is detected by
-Omarchy and applied on the next layout pass.
+stacks the elements in one column and rotates the watt and charge text 90° so
+it runs along the bar. The popup opens on the opposite side of the bar and is
+clamped to the screen. No orientation setting is needed: moving the bar between
+top, bottom, left, and right is detected by Omarchy and applied on the next
+layout pass.
 
 ### GPU modes
 
@@ -187,7 +187,7 @@ Both read live and also appear in the Overview tab whether the bar labels are
 on or not. The percentage comes from UPower; the watt label uses the
 instantaneous sysfs rate while it is shown, with UPower as its fallback, so it
 does not trail a charge by a minute. In a vertical bar the icon stays compact
-and the labels are hidden.
+and the watt and charge labels rotate 90° and stack below it.
 
 The Settings tab also sets the refresh interval for the battery and CPU/GPU
 readings: **0.1, 0.2, 0.5, 1, 2, 5, or 10 seconds**, 2 s by default. Shorter

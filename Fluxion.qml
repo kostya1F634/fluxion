@@ -97,7 +97,7 @@ BarWidget {
     for (var i = 0; i < root.barOrder.length; i++) {
       var element = root.barOrder[i]
       if (!root.barElementVisible(element)) continue
-      total += root.barElementWidth(element)
+      total += root.vertical ? root.barElementHeight(element) : root.barElementWidth(element)
       count++
     }
     return total + (count > 1 ? root.barSpacing * (count - 1) : 0)
@@ -793,8 +793,8 @@ BarWidget {
   }
 
   function barElementVisible(element) {
-    if (element === "watts") return root.showWatts && !root.vertical && root.powerText !== ""
-    if (element === "percentage") return root.showPercentage && !root.vertical && root.batteryPercentText !== ""
+    if (element === "watts") return root.showWatts && root.powerText !== ""
+    if (element === "percentage") return root.showPercentage && root.batteryPercentText !== ""
     if (element === "gpu") return root.showGpuIcon && root.gpuModesAvailable
     if (element === "turbo") return root.showTurboIcon && root.boostAvailable
     return true
@@ -802,10 +802,21 @@ BarWidget {
 
   function barElementWidth(element) {
     if (!root.barElementVisible(element)) return 0
+    if (root.vertical) return root.barSize
     if (element === "watts") return root.barWattsWidth + root.barWattsGap
     if (element === "percentage") return root.barPercentWidth
-    if (element === "gpu") return root.vertical ? root.barSize : root.gpuIconSlotWidth
-    return root.vertical ? root.barSize : Style.bar.iconSlot
+    if (element === "gpu") return root.gpuIconSlotWidth
+    return Style.bar.iconSlot
+  }
+
+  // In a vertical bar the text labels rotate 90 degrees, so their length runs
+  // along the bar and becomes their height; icons stay one bar-thickness tall.
+  function barElementHeight(element) {
+    if (!root.barElementVisible(element)) return 0
+    if (!root.vertical) return root.barSize
+    if (element === "watts") return Math.max(root.barSize, Math.ceil(root.barWattsWidth) + Style.space(6))
+    if (element === "percentage") return Math.max(root.barSize, Math.ceil(root.barPercentWidth) + Style.space(6))
+    return root.barSize
   }
 
   function setBarOrder(value) {
@@ -1134,7 +1145,7 @@ BarWidget {
         required property string modelData
 
         width: root.barElementWidth(modelData)
-        height: root.barSize
+        height: root.barElementHeight(modelData)
         visible: root.barElementVisible(modelData)
         sourceComponent: modelData === "watts" ? wattsPart
           : modelData === "percentage" ? percentPart
@@ -1149,23 +1160,24 @@ BarWidget {
     id: wattsMetrics
     font.family: root.fontFamily
     font.pixelSize: Style.bar.iconFont
-    text: root.showWatts && !root.vertical ? root.powerText : ""
+    text: root.showWatts ? root.powerText : ""
   }
 
   TextMetrics {
     id: percentMetrics
     font.family: root.fontFamily
     font.pixelSize: Style.bar.iconFont
-    text: root.showPercentage && !root.vertical ? root.batteryPercentText : ""
+    text: root.showPercentage ? root.batteryPercentText : ""
   }
 
   Component {
     id: wattsPart
 
     BarText {
-      text: root.showWatts && !root.vertical ? root.powerText : ""
+      text: root.showWatts ? root.powerText : ""
       foreground: root.batteryColor
       fontFamily: root.fontFamily
+      textRotation: root.vertical ? 90 : 0
     }
   }
 
@@ -1173,9 +1185,10 @@ BarWidget {
     id: percentPart
 
     BarText {
-      text: root.showPercentage && !root.vertical ? root.batteryPercentText : ""
+      text: root.showPercentage ? root.batteryPercentText : ""
       foreground: root.batteryColor
       fontFamily: root.fontFamily
+      textRotation: root.vertical ? 90 : 0
     }
   }
 
@@ -2960,13 +2973,14 @@ BarWidget {
     property string text: ""
     property color foreground: Commons.Color.foreground
     property string fontFamily: Style.font.family
+    property real textRotation: 0
 
     visible: text !== ""
 
     Text {
       id: barLabel
-      anchors.left: parent.left
-      anchors.verticalCenter: parent.verticalCenter
+      anchors.centerIn: parent
+      rotation: barText.textRotation
       textFormat: Text.PlainText
       text: barText.text
       color: barText.foreground
