@@ -101,6 +101,15 @@ Keep `schemaVersion: 1`, a namespaced `id`, `name`, `version`, `author`,
 `displayName`, `category`, `allowMultiple`, and a valid `defaultSection`.
 Do not use an `omarchy.*` id for a third-party plugin.
 
+### Static checker limitations
+
+The hosted marketplace check runs in a browser and inspects a capped set of
+files: this repository has one QML entry (`Fluxion.qml`), while the runtime
+shell scripts and backend helpers exceed the browser scan cap. A
+**Partial repository scan** message is therefore expected and is not a failed
+check. The hosted check is not a runtime test or a security audit; the local
+commands below are authoritative for full coverage.
+
 ## PluginBarApi boundaries
 
 - A third-party widget receives the scoped `bar` façade, not the host `Bar`.
@@ -147,6 +156,22 @@ tmp=$(mktemp -d)
 ln -s "$OMARCHY_PATH/shell" "$tmp/qs"
 /usr/lib/qt6/bin/qmllint -I "$tmp" -I /usr/lib/qt6/qml "$PLUGIN_DIR"/*.qml
 rm -rf "$tmp"
+
+# Every runtime shell script and backend helper must parse. shellcheck is
+# optional but recommended when installed.
+for f in "$PLUGIN_DIR"/scripts/*.sh \
+         "$PLUGIN_DIR"/backend/apply \
+         "$PLUGIN_DIR"/backend/install.sh \
+         "$PLUGIN_DIR"/backend/limit \
+         "$PLUGIN_DIR"/backend/profile-switch \
+         "$PLUGIN_DIR"/backend/tlp-ownership \
+         "$PLUGIN_DIR"/backend/uninstall.sh; do
+  bash -n "$f"
+done
+command -v shellcheck >/dev/null 2>&1 && shellcheck "$PLUGIN_DIR"/scripts/*.sh "$PLUGIN_DIR"/backend/apply \
+  "$PLUGIN_DIR"/backend/install.sh "$PLUGIN_DIR"/backend/limit \
+  "$PLUGIN_DIR"/backend/profile-switch "$PLUGIN_DIR"/backend/tlp-ownership \
+  "$PLUGIN_DIR"/backend/uninstall.sh
 
 omarchy-shell shell rescanPlugins
 omarchy plugin list --json | jq '.[] | select(.id == "io.github.kostya1f634.fluxion")'
