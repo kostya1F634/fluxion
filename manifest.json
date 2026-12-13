@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "id": "fluxion",
+  "id": "io.github.kostya1f634.fluxion",
   "name": "Fluxion",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "author": "kostya",
   "description": "TLP power profiles, battery monitor, AMD GPU modes, and CPU/GPU telemetry from the bar",
   "license": "MIT",
@@ -10,7 +10,7 @@
     "bar-widget"
   ],
   "entryPoints": {
-    "barWidget": "BarWidget.qml"
+    "barWidget": "Fluxion.qml"
   },
   "barWidget": {
     "displayName": "Fluxion",

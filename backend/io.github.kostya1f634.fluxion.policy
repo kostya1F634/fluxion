@@ -6,7 +6,7 @@
   <vendor>Fluxion</vendor>
   <vendor_url>https://omarchy.org</vendor_url>
 
-  <action id="io.github.kostya.fluxion.apply">
+  <action id="io.github.kostya1f634.fluxion.apply">
     <description>Apply the Fluxion advanced settings</description>
     <message>Authentication is required to apply power profiles, idle and lid settings</message>
     <defaults>
@@ -18,7 +18,7 @@
     <annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
   </action>
 
-  <action id="io.github.kostya.fluxion.limit">
+  <action id="io.github.kostya1f634.fluxion.limit">
     <description>Set the battery charge limit</description>
     <message>Authentication is required to change the hardware battery charge limit</message>
     <defaults>

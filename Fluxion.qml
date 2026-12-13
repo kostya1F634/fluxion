@@ -14,7 +14,7 @@ import qs.Ui
 // needs neither root nor a terminal.
 BarWidget {
   id: root
-  moduleName: "fluxion"
+  moduleName: "io.github.kostya1f634.fluxion"
 
   // `omarchy agent look plugin` creates the widget with this module name and
   // no bar around it: stay visible there so the strip can be inspected.
@@ -85,7 +85,13 @@ BarWidget {
   readonly property real gpuIconSlotWidth: Style.bar.iconCanvas
   readonly property real barWattsWidth: wattsMetrics.advanceWidth
   readonly property real barPercentWidth: percentMetrics.advanceWidth
-  readonly property real barContentWidth: {
+  readonly property int visibleBarElementCount: {
+    var count = 0
+    for (var i = 0; i < root.barOrder.length; i++)
+      if (root.barElementVisible(root.barOrder[i])) count++
+    return count
+  }
+  readonly property real barElementSpan: {
     var total = 0
     var count = 0
     for (var i = 0; i < root.barOrder.length; i++) {
@@ -96,6 +102,8 @@ BarWidget {
     }
     return total + (count > 1 ? root.barSpacing * (count - 1) : 0)
   }
+  readonly property real barContentWidth: root.vertical ? root.barSize : root.barElementSpan
+  readonly property real barContentHeight: root.vertical ? root.barElementSpan : root.barSize
 
   readonly property string shownProfile: activeProfile !== "" ? activeProfile : "balanced"
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
@@ -920,9 +928,10 @@ BarWidget {
   }
 
   function persistSettings(next) {
+    var current = root.settings || {}
     var entry = { id: root.moduleName }
-    for (var key in root.settings) {
-      if (key !== "id") entry[key] = root.settings[key]
+    for (var key in current) {
+      if (key !== "id") entry[key] = current[key]
     }
     entry.showPercentage = next.showPercentage
     entry.showWatts = next.showWatts
@@ -931,9 +940,32 @@ BarWidget {
     entry.sensorInterval = next.sensorInterval
     entry.barOrder = next.barOrder
     entry.backendEnabled = next.backendEnabled
+
+    // Persist through the bar's scoped run() capability instead of reaching
+    // into the host Bar/Shell. Only changed keys are written; --json keeps
+    // booleans, numbers and arrays their real types instead of strings.
+    var id = Util.shellQuote(root.moduleName)
+    var commands = []
+    function write(key, value) {
+      var text
+      if (typeof value === "boolean") text = value ? "true" : "false"
+      else if (typeof value === "number") text = String(value)
+      else text = Util.shellQuote(String(value))
+      commands.push("omarchy bar set " + id + " " + key + " " + text + " --json")
+    }
+    if (current.showPercentage !== next.showPercentage) write("showPercentage", next.showPercentage)
+    if (current.showWatts !== next.showWatts) write("showWatts", next.showWatts)
+    if (current.showGpuIcon !== next.showGpuIcon) write("showGpuIcon", next.showGpuIcon)
+    if (current.showTurboIcon !== next.showTurboIcon) write("showTurboIcon", next.showTurboIcon)
+    if (root.normalizeSensorInterval(current.sensorInterval) !== root.normalizeSensorInterval(next.sensorInterval))
+      write("sensorInterval", root.normalizeSensorInterval(next.sensorInterval))
+    if (JSON.stringify(root.normalizeBarOrder(current.barOrder)) !== JSON.stringify(root.normalizeBarOrder(next.barOrder)))
+      write("barOrder", JSON.stringify(root.normalizeBarOrder(next.barOrder)))
+    if (current.backendEnabled !== next.backendEnabled) write("backendEnabled", next.backendEnabled)
+
     root.settings = entry
-    if (root.bar && root.bar.shell && typeof root.bar.shell.updateEntryInline === "function")
-      root.bar.shell.updateEntryInline(root.moduleName, entry)
+    if (commands.length > 0 && root.bar && typeof root.bar.run === "function")
+      root.bar.run(commands.join(" && "))
   }
 
   // Persist a display option in shell.json and apply it here at once, as the
@@ -1083,17 +1115,21 @@ BarWidget {
 
   visible: true
   implicitWidth: root.barContentWidth
-  implicitHeight: root.barSize
+  implicitHeight: root.barContentHeight
+
+  // Third-party widgets only receive underFullscreen when they opt in.
+  readonly property bool acceptsUnderFullscreen: true
 
   Accessible.role: Accessible.Button
   Accessible.name: root.tooltipText
   Accessible.onPressAction: root.toggle()
 
-  Row {
+  Grid {
     id: barRow
     anchors.centerIn: parent
     width: root.barContentWidth
-    height: root.barSize
+    height: root.barContentHeight
+    columns: root.vertical ? 1 : Math.max(1, root.visibleBarElementCount)
     spacing: root.barSpacing
 
     Repeater {
@@ -1197,33 +1233,33 @@ BarWidget {
     }
   }
 
-  ShellIpc {
-    target: "fluxion"
+  Commons.ShellIpc {
+    target: "io.github.kostya1f634.fluxion"
 
-    function open(): void { root.open() }
-    function close(): void { root.close() }
-    function toggle(): void { root.toggle() }
-    function cycle(): void { root.cycleStep(1) }
-    function refresh(): void { root.broadcast("refreshProfile") }
-    function showOverview(): void { root.openTab("overview") }
-    function showGpu(): void { root.openTab("gpu") }
-    function showCpu(): void { root.openTab("cpu") }
-    function showAdvanced(): void { root.openTab("advanced") }
-    function showDiag(): void { root.openTab("diagnostics") }
-    function showSettings(): void { root.openTab("settings") }
-    function togglePercentage(): void { root.toggleSetting("showPercentage") }
-    function toggleWatts(): void { root.toggleSetting("showWatts") }
-    function toggleGpuIcon(): void { root.toggleSetting("showGpuIcon") }
-    function toggleTurboIcon(): void { root.toggleSetting("showTurboIcon") }
-    function sensorInterval(seconds: string): void { root.setSensorInterval(seconds) }
-    function setBarOrder(order: string): void { root.setBarOrder(order) }
-    function gpuQuiet(): void { root.setGpuMode("quiet") }
-    function gpuBalanced(): void { root.setGpuMode("balanced") }
-    function gpuPerformance(): void { root.setGpuMode("performance") }
-    function toggleBoost(): void { root.toggleBoost() }
-    function toggleBatteryProtection(): void { root.toggleBatteryProtection() }
-    function toggleChargeLimit(): void { root.toggleBatteryProtection() }
-    function toggleBackend(): void { root.setBackendEnabled(!root.backendEnabled) }
+    function open() { root.open() }
+    function close() { root.close() }
+    function toggle() { root.toggle() }
+    function cycle() { root.cycleStep(1) }
+    function refresh() { root.broadcast("refreshProfile") }
+    function showOverview() { root.openTab("overview") }
+    function showGpu() { root.openTab("gpu") }
+    function showCpu() { root.openTab("cpu") }
+    function showAdvanced() { root.openTab("advanced") }
+    function showDiag() { root.openTab("diagnostics") }
+    function showSettings() { root.openTab("settings") }
+    function togglePercentage() { root.toggleSetting("showPercentage") }
+    function toggleWatts() { root.toggleSetting("showWatts") }
+    function toggleGpuIcon() { root.toggleSetting("showGpuIcon") }
+    function toggleTurboIcon() { root.toggleSetting("showTurboIcon") }
+    function sensorInterval(seconds: string) { root.setSensorInterval(seconds) }
+    function setBarOrder(order: string) { root.setBarOrder(order) }
+    function gpuQuiet() { root.setGpuMode("quiet") }
+    function gpuBalanced() { root.setGpuMode("balanced") }
+    function gpuPerformance() { root.setGpuMode("performance") }
+    function toggleBoost() { root.toggleBoost() }
+    function toggleBatteryProtection() { root.toggleBatteryProtection() }
+    function toggleChargeLimit() { root.toggleBatteryProtection() }
+    function toggleBackend() { root.setBackendEnabled(!root.backendEnabled) }
   }
 
   Process {

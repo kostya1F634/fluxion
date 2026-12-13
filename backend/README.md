@@ -14,7 +14,7 @@ preserved in the plugin's LICENSE file and in the script headers.
 Run once, from the plugin folder:
 
 ```bash
-sudo ~/.config/omarchy/plugins/fluxion/backend/install.sh
+sudo ~/.config/omarchy/plugins/io.github.kostya1f634.fluxion/backend/install.sh
 ```
 
 The installer also removes the backend and udev/logind overrides left by the
@@ -30,7 +30,7 @@ installed so the switch can be turned back on.
 ## Uninstall
 
 ```bash
-sudo ~/.config/omarchy/plugins/fluxion/backend/uninstall.sh
+sudo ~/.config/omarchy/plugins/io.github.kostya1f634.fluxion/backend/uninstall.sh
 ```
 
 The script restores TLP's ownership of the platform profile and CPU boost,

@@ -1,5 +1,7 @@
 # Fluxion
 
+Plugin ID: `io.github.kostya1f634.fluxion`.
+
 Fluxion is an Omarchy bar widget for [TLP](https://linrunner.de/tlp/) power
 profiles, battery monitoring, AMD GPU power modes, and CPU/GPU sensors.
 
@@ -205,8 +207,8 @@ Settings are stored in the widget's `shell.json` entry, so they can also be set
 from a terminal:
 
 ```bash
-omarchy bar set fluxion showPercentage true
-omarchy bar set fluxion showWatts true
+omarchy bar set io.github.kostya1f634.fluxion showPercentage true
+omarchy bar set io.github.kostya1f634.fluxion showWatts true
 ```
 
 ## Requirements
@@ -214,18 +216,20 @@ omarchy bar set fluxion showWatts true
 - TLP 1.11 or newer with `tlp-pd` running for the profile row.
 - `asusctl` with an AMD/ASUS platform profile for the GPU modes.
 - UPower for the battery readings (installed with Omarchy).
+- `brightnessctl` for the Overview screen and keyboard backlight sliders.
+- `jq` for the backend configuration and state helpers.
 - The plugin backend at `/usr/local/libexec/fluxion/` for Advanced and
   its automatic idle/lid management; `backend/install.sh` installs it.
 - `pkexec` for changing CPU Turbo Boost, applying Advanced, the battery limit,
   and turning the plugin backend on or off.
-- No extra packages.
+- No extra packages beyond the Omarchy defaults.
 
 ## Usage
 
 - **Left click** — open the popup.
 - **Right click** — switch to the next TLP profile.
 - **Scroll** — step through the TLP profiles.
-- **IPC** — `omarchy-shell fluxion toggle|cycle|refresh|showOverview|showGpu|showCpu|showAdvanced|showDiag|showSettings|gpuQuiet|gpuBalanced|gpuPerformance|toggleBoost|toggleChargeLimit|toggleBackend|togglePercentage|toggleWatts|toggleGpuIcon|toggleTurboIcon|sensorInterval <seconds>|setBarOrder <icon,gpu,turbo,watts,percentage>`.
+- **IPC** — `omarchy-shell io.github.kostya1f634.fluxion toggle|cycle|refresh|showOverview|showGpu|showCpu|showAdvanced|showDiag|showSettings|gpuQuiet|gpuBalanced|gpuPerformance|toggleBoost|toggleChargeLimit|toggleBackend|togglePercentage|toggleWatts|toggleGpuIcon|toggleTurboIcon|sensorInterval <seconds>|setBarOrder <icon,gpu,turbo,watts,percentage>`.
 
 The active TLP profile is TLP's own, chosen by `tlp-pd`; the widget keeps no
 separate profile setting. The GPU mode is the platform profile, so it follows
@@ -236,7 +240,7 @@ changes made with `asusctl` or `powerprofilesctl` while the popup is open.
 One-time root setup for Advanced (also removes the old Power Manager backend):
 
 ```bash
-sudo ~/.config/omarchy/plugins/fluxion/backend/install.sh
+sudo ~/.config/omarchy/plugins/io.github.kostya1f634.fluxion/backend/install.sh
 ```
 
 Rerun this command after updating the plugin's backend files, so
@@ -251,8 +255,8 @@ it fills it from the old `kostya-tlp-power.json` config.
 Then enable the widget:
 
 ```bash
-omarchy plugin validate ~/.config/omarchy/plugins/fluxion
-omarchy plugin enable fluxion --section right
+omarchy plugin validate ~/.config/omarchy/plugins/io.github.kostya1f634.fluxion
+omarchy plugin enable io.github.kostya1f634.fluxion --section right
 ```
 
 If the TLP row is dimmed, check the daemon:
@@ -279,7 +283,7 @@ Omarchy Power Manager and pre-rename `kostya.tlp-power` backends. It also hands
 the platform profile and CPU boost back to TLP before removing the helper.
 
 ```bash
-sudo ~/.config/omarchy/plugins/fluxion/backend/uninstall.sh
+sudo ~/.config/omarchy/plugins/io.github.kostya1f634.fluxion/backend/uninstall.sh
 ```
 
 The user config `~/.config/fluxion.json` and the TLP backup
@@ -288,8 +292,8 @@ The user config `~/.config/fluxion.json` and the TLP backup
 ### Remove the widget
 
 ```bash
-omarchy plugin disable fluxion
-omarchy plugin remove fluxion
+omarchy plugin disable io.github.kostya1f634.fluxion
+omarchy plugin remove io.github.kostya1f634.fluxion
 ```
 
 Delete `~/.config/fluxion.json` manually if you also want to drop the saved

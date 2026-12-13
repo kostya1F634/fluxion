@@ -22,7 +22,7 @@ install -m 755 "$HERE/apply" "$LIBEXEC/apply"
 install -m 755 "$HERE/profile-switch" "$LIBEXEC/profile-switch"
 install -m 755 "$HERE/limit" "$LIBEXEC/limit"
 install -m 755 "$HERE/tlp-ownership" "$LIBEXEC/tlp-ownership"
-install -m 644 "$HERE/io.github.kostya.fluxion.policy" "$POLICY_DIR/io.github.kostya.fluxion.policy"
+install -m 644 "$HERE/io.github.kostya1f634.fluxion.policy" "$POLICY_DIR/io.github.kostya1f634.fluxion.policy"
 
 # Carry over the pre-rename TLP backup so follow mode can restore the same
 # original TLP values after the rename.
@@ -36,6 +36,7 @@ rm -f "$UDEV_DIR/90-omarchy-power-manager.rules" \
   "$UDEV_DIR/90-kostya-tlp-power.rules" \
   "$POLICY_DIR/org.omarchy.plugins.power-manager.policy" \
   "$POLICY_DIR/io.github.kostya.tlp-power.policy" \
+  "$POLICY_DIR/io.github.kostya.fluxion.policy" \
   "$LOGIND_DIR/90-power-manager.conf" \
   "$LOGIND_DIR/90-kostya-tlp-power.conf" \
   "$SLEEP_DIR/90-power-manager.conf" \
@@ -86,7 +87,7 @@ done
 shell_json="$home/.config/omarchy/shell.json"
 backend_enabled=true
 if [ -f "$shell_json" ]; then
-  value=$(jq -r '[.. | objects | select(.id? == "fluxion") | .backendEnabled] | first' "$shell_json" 2>/dev/null || true)
+  value=$(jq -r '[.. | objects | select(.id? == "io.github.kostya1f634.fluxion") | .backendEnabled] | first' "$shell_json" 2>/dev/null || true)
   [ "$value" = "false" ] && backend_enabled=false
 fi
 if [ "$backend_enabled" = true ]; then

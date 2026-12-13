@@ -15,6 +15,7 @@ fi
 
 rm -f /etc/udev/rules.d/90-fluxion.rules \
   /etc/udev/rules.d/90-kostya-tlp-power.rules \
+  /usr/share/polkit-1/actions/io.github.kostya1f634.fluxion.policy \
   /usr/share/polkit-1/actions/io.github.kostya.fluxion.policy \
   /usr/share/polkit-1/actions/io.github.kostya.tlp-power.policy \
   /etc/systemd/logind.conf.d/90-fluxion.conf \
