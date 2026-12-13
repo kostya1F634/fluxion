@@ -106,7 +106,7 @@ BarWidget {
   readonly property real barContentHeight: root.vertical ? root.barElementSpan : root.barSize
 
   readonly property string shownProfile: activeProfile !== "" ? activeProfile : "balanced"
-  readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
+  readonly property color foreground: bar ? bar.barForeground : Commons.Color.foreground
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   readonly property string currentLabel: root.profileLabel(root.shownProfile)
   readonly property string tooltipText: root.available

@@ -16,6 +16,9 @@ every change and are checked before a release.
 
 The repository root is the plugin root and must stay marketplace-ready:
 `manifest.json`, `README.md`, `LICENSE`, `.gitignore`, and no symlinks.
+Keep one plugin per public GitHub repository. An optional root preview may be
+`preview.png`, `.jpg`, `.webp`, or `.avif`, up to 50 MB and 40 MP; it is not
+required.
 
 ## Before writing code
 
@@ -49,14 +52,18 @@ and built-in plugin inspection.
    - `import qs.Commons as Commons` for the palette;
    - always write palette access as `Commons.Color.*`;
    - unqualified `Style`, `Util`, and `Border` are allowed;
-   - use theme/style tokens (`bar.foreground`, `bar.barForeground`,
+   - use theme/style tokens (`bar.barForeground`, `bar.foreground`,
      `Commons.Color`, `Style.space()`, `Style.font.*`), never hard-coded
-     geometry or colours that ignore the active theme.
+     geometry or colours that ignore the active theme;
+   - use `bar.barForeground` for bar text/icons, especially with the
+     transparent bars that are the 4.6 default. `bar.foreground` is the
+     palette fallback, not the adaptive bar text colour.
 5. Bar widgets must support horizontal and vertical bars and the injected
    `root.vertical`, `root.fixedEdge`, and `root.underFullscreen` state.
    Declare `acceptsUnderFullscreen: true` when the widget consumes it.
    `barWidget.defaultSection` must be one of `left`, `centerBegin`, `center`,
-   `centerEnd`, `tray`, or `right`.
+   `centerEnd`, `tray`, or `right`. A manifest `center` lands beside the clock
+   in `centerEnd`, so a new widget never pushes the clock off centre.
 6. Keep the repository marketplace-ready at its root: `manifest.json` with
    `schemaVersion: 1`, `author`, and `description`; `README.md` with install,
    usage, dependencies, and removal instructions; `LICENSE`; no symlinks.
@@ -65,6 +72,34 @@ and built-in plugin inspection.
    - no unpinned `cargo install --git` or remote git execution;
    - no wildcard `NOPASSWD` sudoers rules;
    - no `/tmp` PID files for privileged control.
+
+## Marketplace publication
+
+- One plugin per public GitHub repository. The repository root must contain
+  `manifest.json`, `README.md`, and `LICENSE`; a root preview image is optional
+  (`preview.png`/`.jpg`/`.webp`/`.avif`, max 50 MB and 40 MP).
+- The marketplace static check verifies the manifest, repository layout,
+  Qt 6.12 `Commons.Color` qualification, and Omarchy 4.5 / 4.6+ facade
+  compatibility.
+- The Automated Security Baseline runs on the exact commit SHA. A listing is
+  approved as `approved-and-verified`; later upstream commits show
+  `Update unverified` until promoted through the verification and update flow.
+- Local reference flow: clone a built-in with
+  `omarchy plugin clone omarchy.clock --edit`, then run the checks below.
+- Canonical upstream references:
+  - Shell plugins manual:
+    <https://github.com/omacom/omarchy/blob/quattro/shell/plugins/README.md>
+  - `omarchy-shell.md`:
+    <https://github.com/omacom/omarchy/blob/quattro/docs/omarchy-shell.md>
+  - Built-in examples:
+    <https://github.com/omacom/omarchy/tree/quattro/shell/plugins>
+
+### Manifest fields
+
+Keep `schemaVersion: 1`, a namespaced `id`, `name`, `version`, `author`,
+`license`, `description`, `kinds`, `entryPoints`, and a `barWidget` block with
+`displayName`, `category`, `allowMultiple`, and a valid `defaultSection`.
+Do not use an `omarchy.*` id for a third-party plugin.
 
 ## PluginBarApi boundaries
 
@@ -82,7 +117,9 @@ and built-in plugin inspection.
 ## Privileged helpers
 
 Root-only work stays in reviewed scripts under `backend/`, installed into
-`/usr/local/libexec/fluxion/` and invoked with `pkexec` from the widget:
+`/usr/local/libexec/fluxion/` and invoked with `pkexec` from the widget. This is
+the only authentication path: never import or call another plugin's
+authentication service.
 
 - helper arguments are validated;
 - configuration paths are restricted to `~/.config/fluxion.json`;
@@ -99,6 +136,10 @@ PLUGIN_DIR="$HOME/.config/omarchy/plugins/io.github.kostya1f634.fluxion"
 OMARCHY_PATH="${OMARCHY_PATH:-/usr/share/omarchy}"
 
 omarchy plugin validate "$PLUGIN_DIR"
+
+# Literal marketplace command. /usr/bin/qmllint may be the Qt 5 build; this
+# plugin keeps its QML syntax compatible so this still exits 0.
+qmllint -I "$OMARCHY_PATH/shell" "$PLUGIN_DIR"/*.qml
 
 # Qt 6 qmllint is /usr/lib/qt6/bin/qmllint. The `qs` import root maps the
 # shell's Commons/Ui modules to their declared `qs.*` URIs.
@@ -131,5 +172,10 @@ git log --oneline -5
   plugin with id `io.github.kostya1f634.fluxion`, name `Fluxion`, enabled.
 - New bar settings keep their JSON types (`true`/`false`, numbers, arrays).
 - Horizontal and vertical bars are checked visually.
+- `bar.barForeground` is used for bar text/icons (transparent 4.6 bars).
+- Manifest passes the marketplace static checks: root layout, namespaced id,
+  `Commons.Color`, and PluginBarApi compatibility.
+- If a root preview is present, it is one of the allowed formats and within
+  50 MB / 40 MP.
 - README, LICENSE, manifest, and AGENTS.md are current.
 - The working tree is committed and pushed.
