@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "io.github.kostya1f634.fluxion",
   "name": "Fluxion",
-  "version": "2.1.3",
+  "version": "2.1.4",
   "author": "kostya",
   "description": "TLP power profiles, battery monitor, AMD GPU modes, and CPU/GPU telemetry from the bar",
   "license": "MIT",

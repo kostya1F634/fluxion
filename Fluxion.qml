@@ -2701,6 +2701,17 @@ BarWidget {
           fontFamily: root.fontFamily
         }
 
+        Text {
+          width: parent.width
+          visible: root.vertical
+          textFormat: Text.PlainText
+          text: strings.t("tlp.settings.verticalHint")
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
         Toggle {
           width: parent.width
           label: strings.t("tlp.settings.percentage")

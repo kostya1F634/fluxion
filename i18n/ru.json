@@ -54,6 +54,7 @@
   "tlp.settings.orderCharge": "Заряд",
   "tlp.settings.orderHint": "Перемещайте элементы, отображаемые в баре.",
   "tlp.settings.monitorHint": "Оба значения также показаны на вкладке «Обзор».",
+  "tlp.settings.verticalHint": "Вертикальный бар: подписи ватт и заряда скрыты; иконки режима, GPU и Turbo располагаются столбцом.",
   "gpu.modeTitle": "Режим GPU",
   "gpu.quiet": "Тихий",
   "gpu.balanced": "Баланс",

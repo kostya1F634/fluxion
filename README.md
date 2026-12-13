@@ -33,6 +33,16 @@ The tab row scrolls horizontally when the localized labels do not fit; the
 wheel, a drag, or the thin scrollbar moves it, and the active tab is brought
 into view.
 
+### Bar orientation
+
+Fluxion reads the host bar's `vertical` and `position` automatically. On a
+horizontal bar it lays the icons and labels out in a row; on a vertical bar it
+stacks the mode, GPU, and Turbo icons in one column and hides the watt and
+charge text labels, which do not fit the bar's width. The popup opens on the
+opposite side of the bar and is clamped to the screen. No orientation setting
+is needed: moving the bar between top, bottom, left, and right is detected by
+Omarchy and applied on the next layout pass.
+
 ### GPU modes
 
 The GPU row drives the ASUS/AMD platform profile through `asusctl` (quiet,
