@@ -68,6 +68,7 @@ BarWidget {
   readonly property var barOrder: root.normalizeBarOrder(root.displayOptions.barOrder)
   readonly property var sensorIntervalValues: [0.1, 0.2, 0.5, 1, 2, 5, 10]
   readonly property real barSpacing: Style.space(4)
+  readonly property real barWattsGap: Style.space(3)
   readonly property real barWattsWidth: wattsMetrics.advanceWidth
   readonly property real barPercentWidth: percentMetrics.advanceWidth
   readonly property real barContentWidth: {
@@ -547,7 +548,7 @@ BarWidget {
 
   function barElementWidth(element) {
     if (!root.barElementVisible(element)) return 0
-    if (element === "watts") return root.barWattsWidth
+    if (element === "watts") return root.barWattsWidth + root.barWattsGap
     if (element === "percentage") return root.barPercentWidth
     return root.vertical ? root.barSize : Style.bar.iconSlot
   }
@@ -2158,7 +2159,8 @@ BarWidget {
 
     Text {
       id: barLabel
-      anchors.centerIn: parent
+      anchors.left: parent.left
+      anchors.verticalCenter: parent.verticalCenter
       textFormat: Text.PlainText
       text: barText.text
       color: barText.foreground
