@@ -78,7 +78,7 @@ BarWidget {
   readonly property var barOrder: root.normalizeBarOrder(root.displayOptions.barOrder)
   readonly property bool backendEnabled: root.displayOptions.backendEnabled !== false
   readonly property var sensorIntervalValues: [0.1, 0.2, 0.5, 1, 2, 5, 10]
-  readonly property bool advancedUsable: root.powerConfigLoaded && !root.configBusy && root.backendEnabled
+  readonly property bool advancedUsable: root.powerConfigLoaded && !root.configBusy
   readonly property bool gpuFollowTlp: root.powerConfig.gpuFollowTlp === true
   readonly property real barSpacing: Style.space(4)
   readonly property real barWattsGap: Style.space(3)
@@ -162,6 +162,22 @@ BarWidget {
   // reactive values, which need no polling.
   property var batteryInfo: ({})
   property var batteryRateInfo: ({})
+  // Display and keyboard backlight, refreshed while Overview is open so the
+  // hardware brightness keys and the sliders stay in agreement.
+  property bool screenBrightnessAvailable: false
+  property int screenBrightnessPercent: 0
+  property bool keyboardBrightnessAvailable: false
+  property int keyboardBrightnessLevel: 0
+  property int keyboardBrightnessMax: 0
+  property bool brightnessError: false
+  property bool brightnessRefreshPending: false
+  property bool screenBrightnessBusy: false
+  property bool keyboardBrightnessBusy: false
+  property int pendingScreenBrightness: -1
+  property int pendingKeyboardBrightness: -1
+  readonly property int keyboardBrightnessPercent: root.keyboardBrightnessMax > 0
+    ? Math.round(root.keyboardBrightnessLevel * 100 / root.keyboardBrightnessMax)
+    : 0
   readonly property string batterySizeText: root.batteryInfo.size
     ? String(root.batteryInfo.size).replace(/([0-9])Wh$/, "$1 Wh")
     : ""
@@ -309,6 +325,11 @@ BarWidget {
     if (url.indexOf("file://") === 0) url = url.substring(7)
     try { return decodeURIComponent(url) } catch (e) { return url }
   }
+  readonly property string brightnessScript: {
+    var url = String(Qt.resolvedUrl("scripts/brightness.sh"))
+    if (url.indexOf("file://") === 0) url = url.substring(7)
+    try { return decodeURIComponent(url) } catch (e) { return url }
+  }
   readonly property string powerConfigPath: (Quickshell.env("HOME") || "") + "/.config/kostya-tlp-power.json"
   readonly property string powerApplyHelper: "/usr/local/libexec/kostya-tlp-power/apply"
   readonly property string powerLimitHelper: "/usr/local/libexec/kostya-tlp-power/limit"
@@ -415,6 +436,110 @@ BarWidget {
   function applyBatteryRate(raw) {
     var next = root.parseTabbed(raw)
     if (Object.keys(next).length > 0) root.batteryRateInfo = next
+  }
+
+  function refreshBrightness() {
+    if (brightnessStatusProc.running) {
+      root.brightnessRefreshPending = true
+      return
+    }
+    brightnessStatusProc.command = ["bash", root.brightnessScript, "status"]
+    brightnessStatusProc.running = true
+  }
+
+  function applyBrightness(raw) {
+    var screenOk = false
+    var keyboardOk = false
+    var screenPercent = 0
+    var keyboardLevel = 0
+    var keyboardMax = 0
+    var lines = String(raw || "").trim().split("\n")
+    for (var i = 0; i < lines.length; i++) {
+      var fields = lines[i].split("\t")
+      if (fields[0] === "screen" && fields.length >= 5) {
+        var max = Number(fields[4])
+        var current = Number(fields[3])
+        if (isFinite(max) && max > 0) {
+          screenOk = true
+          screenPercent = Number(fields[2])
+          if (!isFinite(screenPercent)) screenPercent = current * 100 / max
+          screenPercent = Math.max(0, Math.min(100, Math.round(screenPercent)))
+        }
+      } else if (fields[0] === "kbd" && fields.length >= 5) {
+        var kbdMax = Number(fields[4])
+        var kbdLevel = Number(fields[3])
+        if (isFinite(kbdMax) && kbdMax > 0) {
+          keyboardOk = true
+          keyboardMax = Math.round(kbdMax)
+          keyboardLevel = Math.max(0, Math.min(keyboardMax,
+            Math.round(isFinite(kbdLevel) ? kbdLevel : 0)))
+        }
+      }
+    }
+    root.screenBrightnessAvailable = screenOk
+    root.screenBrightnessPercent = screenPercent
+    root.keyboardBrightnessAvailable = keyboardOk
+    root.keyboardBrightnessMax = keyboardMax
+    root.keyboardBrightnessLevel = keyboardLevel
+  }
+
+  function startScreenBrightness(percent) {
+    root.brightnessError = false
+    root.screenBrightnessBusy = true
+    screenBrightnessProc.command = ["bash", root.brightnessScript, "set-screen", String(percent)]
+    screenBrightnessProc.running = true
+  }
+
+  function commitScreenBrightness(value) {
+    var percent = Math.max(1, Math.min(100, Math.round(Number(value) || 1)))
+    root.screenBrightnessPercent = percent
+    if (root.screenBrightnessBusy) {
+      root.pendingScreenBrightness = percent
+      return
+    }
+    root.startScreenBrightness(percent)
+  }
+
+  function finishScreenBrightness(exitCode) {
+    root.screenBrightnessBusy = false
+    if (exitCode !== 0) root.brightnessError = true
+    if (root.pendingScreenBrightness >= 0) {
+      var next = root.pendingScreenBrightness
+      root.pendingScreenBrightness = -1
+      Qt.callLater(function() { root.startScreenBrightness(next) })
+    } else if (exitCode === 0) {
+      root.refreshBrightness()
+    }
+  }
+
+  function startKeyboardBrightness(level) {
+    root.brightnessError = false
+    root.keyboardBrightnessBusy = true
+    keyboardBrightnessProc.command = ["bash", root.brightnessScript, "set-keyboard", String(level)]
+    keyboardBrightnessProc.running = true
+  }
+
+  function commitKeyboardBrightness(value) {
+    if (!root.keyboardBrightnessAvailable || root.keyboardBrightnessMax <= 0) return
+    var level = Math.max(0, Math.min(root.keyboardBrightnessMax, Math.round(Number(value) || 0)))
+    root.keyboardBrightnessLevel = level
+    if (root.keyboardBrightnessBusy) {
+      root.pendingKeyboardBrightness = level
+      return
+    }
+    root.startKeyboardBrightness(level)
+  }
+
+  function finishKeyboardBrightness(exitCode) {
+    root.keyboardBrightnessBusy = false
+    if (exitCode !== 0) root.brightnessError = true
+    if (root.pendingKeyboardBrightness >= 0) {
+      var next = root.pendingKeyboardBrightness
+      root.pendingKeyboardBrightness = -1
+      Qt.callLater(function() { root.startKeyboardBrightness(next) })
+    } else if (exitCode === 0) {
+      root.refreshBrightness()
+    }
   }
 
   function refreshStats() {
@@ -560,7 +685,7 @@ BarWidget {
   }
 
   function applyConfig() {
-    if (!root.powerConfigLoaded || root.configBusy || !root.backendEnabled) return
+    if (!root.powerConfigLoaded || root.configBusy) return
     root.configError = false
     root.configBusy = true
     root.pendingConfigWrite = Qt.btoa(JSON.stringify(root.editConfig, null, 2))
@@ -930,6 +1055,7 @@ BarWidget {
     root.refreshProfile()
     root.refreshStats()
     root.refreshPowerConfig()
+    root.refreshBrightness()
   }
 
   onPluggedInChanged: root.applyAutoProfile(false)
@@ -1153,6 +1279,41 @@ BarWidget {
     }
   }
 
+  Process {
+    id: brightnessStatusProc
+    command: ["bash", root.brightnessScript, "status"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.applyBrightness(text)
+    }
+    onExited: function(exitCode) {
+      if (root.brightnessRefreshPending) {
+        root.brightnessRefreshPending = false
+        Qt.callLater(root.refreshBrightness)
+      }
+    }
+  }
+
+  Process {
+    id: screenBrightnessProc
+    onExited: function(exitCode) { root.finishScreenBrightness(exitCode) }
+  }
+
+  Process {
+    id: keyboardBrightnessProc
+    onExited: function(exitCode) { root.finishKeyboardBrightness(exitCode) }
+  }
+
+  // Follow hardware brightness keys while the Overview is open.
+  Timer {
+    id: brightnessTimer
+    interval: root.sensorInterval * 1000
+    repeat: true
+    triggeredOnStart: true
+    running: root.opened && root.currentTab === "overview"
+    onTriggered: root.refreshBrightness()
+  }
+
   // Keeps the bar's watt label on the instantaneous sysfs rate. It runs only
   // while the label is shown or the popup is open.
   Timer {
@@ -1257,7 +1418,8 @@ BarWidget {
         return
       }
       root.powerConfig = root.cloneConfig(root.editConfig)
-      applyProc.running = true
+      if (root.backendEnabled) applyProc.running = true
+      else root.configBusy = false
     }
   }
 
@@ -1640,6 +1802,140 @@ BarWidget {
           font.family: root.fontFamily
           font.pixelSize: Style.font.bodySmall
           wrapMode: Text.WordWrap
+        }
+
+        PanelSeparator {
+          visible: root.screenBrightnessAvailable || root.keyboardBrightnessAvailable
+          foreground: root.foreground
+        }
+
+        Column {
+          width: parent.width
+          spacing: Style.space(8)
+          visible: root.screenBrightnessAvailable || root.keyboardBrightnessAvailable
+
+          PanelSectionHeader {
+            text: strings.t("tlp.overview.brightness")
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+          }
+
+          Column {
+            width: parent.width
+            spacing: Style.space(4)
+            visible: root.screenBrightnessAvailable
+
+            Item {
+              width: parent.width
+              implicitHeight: Math.max(screenBrightnessLabel.implicitHeight,
+                screenBrightnessValue.implicitHeight)
+
+              Text {
+                id: screenBrightnessLabel
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: strings.t("tlp.overview.screenBrightness")
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.body
+                font.bold: true
+              }
+
+              Text {
+                id: screenBrightnessValue
+                anchors.right: parent.right
+                anchors.rightMargin: Style.space(6)
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: Math.round(screenBrightnessSlider.dragging
+                  ? screenBrightnessSlider.liveValue
+                  : root.screenBrightnessPercent) + "%"
+                color: Qt.darker(root.foreground, 1.4)
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                font.bold: true
+              }
+            }
+
+            PanelSlider {
+              id: screenBrightnessSlider
+              width: parent.width
+              bar: root.bar
+              minimum: 1
+              maximum: 100
+              step: 1
+              integer: true
+              tickCount: 11
+              value: root.screenBrightnessPercent
+              onMoved: function(value) { root.screenBrightnessPercent = Math.round(value) }
+              onReleased: function(value) { root.commitScreenBrightness(value) }
+            }
+          }
+
+          Column {
+            width: parent.width
+            spacing: Style.space(4)
+            visible: root.keyboardBrightnessAvailable
+
+            Item {
+              width: parent.width
+              implicitHeight: Math.max(keyboardBrightnessLabel.implicitHeight,
+                keyboardBrightnessValue.implicitHeight)
+
+              Text {
+                id: keyboardBrightnessLabel
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: strings.t("tlp.overview.keyboardBrightness")
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.body
+                font.bold: true
+              }
+
+              Text {
+                id: keyboardBrightnessValue
+                anchors.right: parent.right
+                anchors.rightMargin: Style.space(6)
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: Math.round(keyboardBrightnessSlider.dragging
+                  ? keyboardBrightnessSlider.liveValue * 100 / Math.max(1, root.keyboardBrightnessMax)
+                  : root.keyboardBrightnessPercent) + "%"
+                color: Qt.darker(root.foreground, 1.4)
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+                font.bold: true
+              }
+            }
+
+            PanelSlider {
+              id: keyboardBrightnessSlider
+              width: parent.width
+              bar: root.bar
+              minimum: 0
+              maximum: Math.max(1, root.keyboardBrightnessMax)
+              step: 1
+              integer: true
+              tickCount: Math.min(11, root.keyboardBrightnessMax + 1)
+              value: root.keyboardBrightnessLevel
+              onMoved: function(value) { root.keyboardBrightnessLevel = Math.round(value) }
+              onReleased: function(value) { root.commitKeyboardBrightness(value) }
+            }
+          }
+
+          Text {
+            width: parent.width
+            visible: root.brightnessError
+            textFormat: Text.PlainText
+            text: strings.t("tlp.overview.brightnessFailed")
+            color: Commons.Color.urgent
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
+            wrapMode: Text.WordWrap
+          }
         }
       }
 

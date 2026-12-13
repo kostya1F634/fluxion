@@ -62,7 +62,9 @@ Advanced mirrors Omarchy Power Manager's Advanced tab, but uses its own config
 (`~/.config/kostya-tlp-power.json`) and backend
 (`/usr/local/libexec/kostya-tlp-power/`). **Enable automatic management** means:
 after Apply, the TLP profile and brightness follow the AC / Battery High /
-Battery Low state. It does not touch sleep or lid behavior.
+Battery Low state. It does not touch sleep or lid behavior. The switch can be
+changed while the backend is off; Apply saves it, and it takes effect when the
+backend is turned on.
 
 - On AC, it uses `profiles.ac`; on battery it uses `profiles.batteryHigh` above
   `batteryThreshold` and `profiles.batteryLow` at or below it. The chosen
@@ -88,6 +90,10 @@ sleep drop-ins, then reloads udev/logind. The system then uses its default
 behavior; TLP, GPU, CPU and battery controls keep working manually. Turning it
 back on reinstalls the hooks and applies the saved Advanced settings. Both
 directions ask for authentication.
+
+The backend switch only installs or removes the hooks. Advanced settings stay
+editable while it is off: Apply writes the config without authentication, and
+the saved values take effect when the backend is turned back on.
 
 The backend is installed by `backend/install.sh` (see Install below). It is
 independent of the old Omarchy Power Manager plugin; the installer also removes
@@ -132,8 +138,14 @@ size, its health, and the time left at the current draw (time to full while
 charging). The time estimate uses the battery's actual capacity, so health is
 included, and it disappears when a charge threshold or a full battery stops the
 flow. The TLP icon follows the active profile: green for power-saver, the theme
-accent for balanced, and red for performance. The settings tab toggles two
-independent bar labels:
+accent for balanced, and red for performance.
+
+At the bottom of Overview, two sliders control the internal display backlight
+and the keyboard backlight. They read the current values from sysfs and write
+through `brightnessctl`, so the hardware brightness keys and the popup stay in
+sync. The keyboard slider uses the device's real levels (for example 0–3) and
+shows the equivalent percentage; a control is hidden when the hardware exposes
+no such device. The settings tab toggles two independent bar labels:
 
 - **Battery percentage** — `79%` beside the TLP icon.
 - **Power draw** — `−7.4 W` while discharging and `+15.2 W` while charging,
