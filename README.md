@@ -48,27 +48,36 @@ icon stays in place and the tooltip says TLP is unavailable.
 
 ### Battery protection (Advanced)
 
-The Advanced tab toggles the hardware charge limit and sets its cut-off
-percentage. **Apply All Settings** writes the shared Power Manager config and
-runs its privileged helper, which prompts for authentication; the helper applies
-the cut-off and persists it with a tmpfiles rule. The switch is disabled when
-the battery does not support a charge limit.
+The Advanced tab has its own **Prevent battery degradation** switch, separate
+from the automatic/sleep settings. Toggling it applies the hardware charge limit
+immediately through the privileged helper: on uses 80%, off uses 100%. The
+**Charge cut-off (%)** field changes the pending value and **Apply battery
+limit** writes it. The switch is disabled when the battery does not support a
+charge limit. Authentication may be requested.
 
 ### Automatic management
 
 Advanced mirrors Omarchy Power Manager's Advanced tab, but uses its own config
 (`~/.config/kostya-tlp-power.json`) and backend
 (`/usr/local/libexec/kostya-tlp-power/`). **Enable automatic management** means:
-after Apply, the system follows the AC / Battery High / Battery Low state.
+after Apply, the TLP profile and brightness follow the AC / Battery High /
+Battery Low state. It does not touch sleep or lid behavior.
 
 - On AC, it uses `profiles.ac`; on battery it uses `profiles.batteryHigh` above
-  `batteryThreshold` and `profiles.batteryLow` at or below it. In this plugin the
-  chosen profile is applied to TLP through `tlpctl`.
-- It also applies the configured brightness (when auto brightness is enabled),
-  writes the logind idle and lid actions, and sets the sleep/hibernate delay.
+  `batteryThreshold` and `profiles.batteryLow` at or below it. The chosen
+  profile is applied to TLP through `tlpctl`.
+- Brightness follows the configured values when auto brightness is enabled.
 - The bundled udev rule reacts to power-supply changes; the shell reacts to
-  UPower state changes. With management off, the current profile and existing
-  system rules are left alone.
+  UPower state changes.
+
+### Sleep management
+
+**Manage sleep, idle and lid** is a separate switch and is **off by default**.
+When off, the plugin leaves the system's sleep and lid behavior alone. When on
+and applied, it writes the logind idle/lid actions, the sleep/hibernate delay,
+and syncs Omarchy's idle timers from the values in the three sleep sections and
+the lid section. Turning it off and applying removes our logind/sleep drop-ins
+and returns the system to its defaults.
 
 ### Plugin backend
 

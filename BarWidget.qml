@@ -55,6 +55,8 @@ BarWidget {
   property bool backendBusy: false
   property bool backendError: false
   property bool backendPending: false
+  property bool batteryLimitBusy: false
+  property bool batteryLimitError: false
 
   // Bar display options, stored in this widget's shell.json entry. The local
   // object keeps two quick toggles from racing on a stale `settings` echo:
@@ -150,9 +152,8 @@ BarWidget {
   readonly property int hardwareBatteryLimit: Number(root.statsInfo.battery_limit || 100)
   readonly property bool batteryProtectionChecked: root.pendingBatteryLimit < 100
   readonly property bool configDirty: root.powerConfigLoaded
-    && (JSON.stringify(root.editConfig) !== JSON.stringify(root.powerConfig)
-      || (root.batteryLimitSupported && root.pendingLimitInitialized
-        && root.pendingBatteryLimit !== root.hardwareBatteryLimit))
+    && JSON.stringify(root.editConfig) !== JSON.stringify(root.powerConfig)
+  readonly property bool sleepManagementEnabled: root.getEdit("sleepManagement", false) === true
   readonly property var actionOptions: [
     { value: "ignore", label: strings.t("advanced.action.ignore") },
     { value: "suspend", label: strings.t("advanced.action.suspend") },
@@ -377,6 +378,7 @@ BarWidget {
     return {
       version: 1,
       enabled: true,
+      sleepManagement: false,
       batteryThreshold: 30,
       profiles: { ac: "balanced", batteryHigh: "power-saver", batteryLow: "power-saver" },
       brightness: { auto: false, ac: 80, batteryHigh: 50, batteryLow: 30 },
@@ -464,7 +466,24 @@ BarWidget {
 
   function toggleBatteryProtection() {
     if (!root.batteryLimitSupported) return
-    root.setPendingBatteryLimit(root.batteryProtectionChecked ? 100 : 80)
+    root.setBatteryProtection(!root.batteryProtectionChecked)
+  }
+
+  function setBatteryProtection(enabled) {
+    if (!root.batteryLimitSupported) return
+    root.setPendingBatteryLimit(enabled ? 80 : 100)
+    root.applyBatteryLimit()
+  }
+
+  function applyBatteryLimit() {
+    if (!root.batteryLimitSupported || root.batteryLimitBusy) return
+    var batteryPath = String(root.statsInfo.battery_path || "")
+    if (batteryPath === "") return
+    root.batteryLimitError = false
+    root.batteryLimitBusy = true
+    batteryLimitProc.command = ["pkexec", root.powerLimitHelper,
+      String(root.pendingBatteryLimit), batteryPath]
+    batteryLimitProc.running = true
   }
 
   function applyConfig() {
@@ -1083,31 +1102,27 @@ BarWidget {
     id: applyProc
     command: ["pkexec", root.powerApplyHelper, root.powerConfigPath]
     onExited: function(exitCode) {
+      root.configBusy = false
       if (exitCode !== 0) {
-        root.configBusy = false
         root.configError = true
         return
       }
       root.applyAutoProfile(true)
-      var batteryPath = String(root.statsInfo.battery_path || "")
-      if (root.batteryLimitSupported && root.pendingLimitInitialized
-          && root.pendingBatteryLimit !== root.hardwareBatteryLimit
-          && batteryPath !== "") {
-        limitProc.command = ["pkexec", root.powerLimitHelper,
-          String(root.pendingBatteryLimit), batteryPath]
-        limitProc.running = true
-      } else {
-        root.configBusy = false
-      }
       root.refreshStats()
     }
   }
 
   Process {
-    id: limitProc
+    id: batteryLimitProc
     onExited: function(exitCode) {
-      root.configBusy = false
-      if (exitCode !== 0) root.configError = true
+      root.batteryLimitBusy = false
+      if (exitCode !== 0) {
+        root.batteryLimitError = true
+        if (root.statsInfo.battery_limit !== undefined) {
+          root.pendingBatteryLimit = root.clampBatteryLimit(Number(root.statsInfo.battery_limit))
+          root.pendingLimitInitialized = true
+        }
+      }
       root.refreshStats()
     }
   }
@@ -1657,6 +1672,29 @@ BarWidget {
           onClicked: root.setEdit("enabled", !(root.getEdit("enabled", true) === true))
         }
 
+        Toggle {
+          width: parent.width
+          label: strings.t("advanced.sleepManagement")
+          description: strings.t("advanced.sleepManagementHint")
+          checked: root.sleepManagementEnabled
+          enabled: root.advancedUsable
+          opacity: enabled ? 1 : 0.55
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onClicked: root.setEdit("sleepManagement", !root.sleepManagementEnabled)
+        }
+
+        Text {
+          width: parent.width
+          visible: !root.sleepManagementEnabled
+          textFormat: Text.PlainText
+          text: strings.t("advanced.sleepManagementOffHint")
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
         PanelSeparator {
           foreground: root.foreground
         }
@@ -1670,10 +1708,10 @@ BarWidget {
         ConfigToggle {
           label: strings.t("advanced.preventDegradation")
           checked: root.batteryProtectionChecked
-          usable: root.batteryLimitSupported && root.advancedUsable
+          usable: root.batteryLimitSupported && !root.batteryLimitBusy
           foreground: root.foreground
           fontFamily: root.fontFamily
-          onToggled: root.toggleBatteryProtection()
+          onToggled: root.setBatteryProtection(!root.batteryProtectionChecked)
         }
 
         ConfigNumber {
@@ -1682,10 +1720,34 @@ BarWidget {
           value: root.pendingBatteryLimit
           from: 50
           to: 100
-          usable: root.batteryLimitSupported && root.advancedUsable
+          usable: root.batteryLimitSupported && !root.batteryLimitBusy
           foreground: root.foreground
           fontFamily: root.fontFamily
           onModified: function(value) { root.setPendingBatteryLimit(value) }
+        }
+
+        Button {
+          width: parent.width
+          visible: root.batteryLimitSupported && root.pendingLimitInitialized
+            && root.pendingBatteryLimit !== root.hardwareBatteryLimit
+          text: strings.t("advanced.applyLimit")
+          fontSize: Style.font.bodySmall
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          bordered: true
+          enabled: !root.batteryLimitBusy
+          onClicked: root.applyBatteryLimit()
+        }
+
+        Text {
+          width: parent.width
+          visible: root.batteryLimitError
+          textFormat: Text.PlainText
+          text: strings.t("advanced.limitFailed")
+          color: Commons.Color.urgent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
         }
 
         Text {
@@ -1713,7 +1775,7 @@ BarWidget {
           value: Number(root.getEdit("idle.ac.sleepAfterMinutes", 30))
           from: 0
           to: 600
-          usable: root.advancedUsable
+          usable: root.advancedUsable && root.sleepManagementEnabled
           foreground: root.foreground
           fontFamily: root.fontFamily
           onModified: function(value) { root.setEdit("idle.ac.sleepAfterMinutes", value) }
@@ -1722,7 +1784,7 @@ BarWidget {
           label: strings.t("advanced.actionOnIdle")
           value: String(root.getEdit("idle.ac.afterSleep", "suspend"))
           options: root.actionOptions
-          usable: root.advancedUsable
+          usable: root.advancedUsable && root.sleepManagementEnabled
           foreground: root.foreground
           fontFamily: root.fontFamily
           onChanged: function(value) { root.setEdit("idle.ac.afterSleep", value) }
@@ -1732,7 +1794,7 @@ BarWidget {
           value: Number(root.getEdit("idle.ac.hibernateAfterMinutes", 60))
           from: 0
           to: 600
-          usable: root.advancedUsable
+          usable: root.advancedUsable && root.sleepManagementEnabled
           foreground: root.foreground
           fontFamily: root.fontFamily
           onModified: function(value) { root.setEdit("idle.ac.hibernateAfterMinutes", value) }
@@ -1752,7 +1814,7 @@ BarWidget {
           value: Number(root.getEdit("idle.batteryHigh.sleepAfterMinutes", 15))
           from: 0
           to: 600
-          usable: root.advancedUsable
+          usable: root.advancedUsable && root.sleepManagementEnabled
           foreground: root.foreground
           fontFamily: root.fontFamily
           onModified: function(value) { root.setEdit("idle.batteryHigh.sleepAfterMinutes", value) }
@@ -1761,7 +1823,7 @@ BarWidget {
           label: strings.t("advanced.actionOnIdle")
           value: String(root.getEdit("idle.batteryHigh.afterSleep", "suspend"))
           options: root.actionOptions
-          usable: root.advancedUsable
+          usable: root.advancedUsable && root.sleepManagementEnabled
           foreground: root.foreground
           fontFamily: root.fontFamily
           onChanged: function(value) { root.setEdit("idle.batteryHigh.afterSleep", value) }
@@ -1771,7 +1833,7 @@ BarWidget {
           value: Number(root.getEdit("idle.batteryHigh.hibernateAfterMinutes", 30))
           from: 0
           to: 600
-          usable: root.advancedUsable
+          usable: root.advancedUsable && root.sleepManagementEnabled
           foreground: root.foreground
           fontFamily: root.fontFamily
           onModified: function(value) { root.setEdit("idle.batteryHigh.hibernateAfterMinutes", value) }
@@ -1791,7 +1853,7 @@ BarWidget {
           value: Number(root.getEdit("idle.batteryLow.sleepAfterMinutes", 5))
           from: 0
           to: 600
-          usable: root.advancedUsable
+          usable: root.advancedUsable && root.sleepManagementEnabled
           foreground: root.foreground
           fontFamily: root.fontFamily
           onModified: function(value) { root.setEdit("idle.batteryLow.sleepAfterMinutes", value) }
@@ -1800,7 +1862,7 @@ BarWidget {
           label: strings.t("advanced.actionOnIdle")
           value: String(root.getEdit("idle.batteryLow.afterSleep", "suspend"))
           options: root.actionOptions
-          usable: root.advancedUsable
+          usable: root.advancedUsable && root.sleepManagementEnabled
           foreground: root.foreground
           fontFamily: root.fontFamily
           onChanged: function(value) { root.setEdit("idle.batteryLow.afterSleep", value) }
@@ -1810,7 +1872,7 @@ BarWidget {
           value: Number(root.getEdit("idle.batteryLow.hibernateAfterMinutes", 15))
           from: 0
           to: 600
-          usable: root.advancedUsable
+          usable: root.advancedUsable && root.sleepManagementEnabled
           foreground: root.foreground
           fontFamily: root.fontFamily
           onModified: function(value) { root.setEdit("idle.batteryLow.hibernateAfterMinutes", value) }
@@ -1828,7 +1890,7 @@ BarWidget {
         ConfigToggle {
           label: strings.t("advanced.ignoreLid")
           checked: root.getEdit("lid.ignoreLidClose", false) === true
-          usable: root.advancedUsable
+          usable: root.advancedUsable && root.sleepManagementEnabled
           foreground: root.foreground
           fontFamily: root.fontFamily
           onToggled: root.setEdit("lid.ignoreLidClose", !(root.getEdit("lid.ignoreLidClose", false) === true))
@@ -1837,7 +1899,7 @@ BarWidget {
           label: strings.t("advanced.lidAC")
           value: String(root.getEdit("lid.ac.action", "suspend"))
           options: root.actionOptions
-          usable: root.advancedUsable
+          usable: root.advancedUsable && root.sleepManagementEnabled
           foreground: root.foreground
           fontFamily: root.fontFamily
           onChanged: function(value) { root.setEdit("lid.ac.action", value) }
@@ -1846,7 +1908,7 @@ BarWidget {
           label: strings.t("advanced.lidBatteryHigh")
           value: String(root.getEdit("lid.batteryHigh.action", "suspend"))
           options: root.actionOptions
-          usable: root.advancedUsable
+          usable: root.advancedUsable && root.sleepManagementEnabled
           foreground: root.foreground
           fontFamily: root.fontFamily
           onChanged: function(value) { root.setEdit("lid.batteryHigh.action", value) }
@@ -1855,7 +1917,7 @@ BarWidget {
           label: strings.t("advanced.lidBatteryLow")
           value: String(root.getEdit("lid.batteryLow.action", "suspend"))
           options: root.actionOptions
-          usable: root.advancedUsable
+          usable: root.advancedUsable && root.sleepManagementEnabled
           foreground: root.foreground
           fontFamily: root.fontFamily
           onChanged: function(value) { root.setEdit("lid.batteryLow.action", value) }
