@@ -125,6 +125,17 @@ BarWidget {
   }
   readonly property color batteryWarning: root.vivid(Commons.Color.warning, 0.55)
   readonly property color batteryUrgent: root.vivid(Commons.Color.urgent, 0.55)
+  // Mode colours: green for the saving modes, the theme accent for balanced,
+  // and the urgent colour for performance. The green borrows the accent's
+  // lightness and a readable saturation, so it belongs to the theme instead
+  // of being a hard-coded swatch.
+  function hueColor(base, hue, minSaturation) {
+    return Qt.hsla(hue, Math.max(base.hslSaturation, minSaturation),
+      Math.max(0.55, Math.min(0.72, base.hslLightness)), base.a)
+  }
+  readonly property color modeEcoColor: root.hueColor(Commons.Color.accent, 0.37, 0.52)
+  readonly property color modeBalancedColor: Commons.Color.accent
+  readonly property color modePerformanceColor: root.batteryUrgent
   // Charging, full, and a charge threshold read as the theme's positive accent.
   // On battery the level takes over: the theme's warning through amber to
   // urgent, so a dropping battery changes colour before it changes text.
@@ -232,13 +243,6 @@ BarWidget {
   // ---- CPU / GPU telemetry and capability checks ----
   readonly property string cpuVendor: String(root.statsInfo.cpu_vendor || "")
   readonly property string gpuMode: String(root.statsInfo.platform_profile || "")
-  readonly property color gpuIconColor: {
-    switch (root.gpuMode) {
-      case "quiet": return Commons.Color.muted
-      case "performance": return Commons.Color.accent
-      default: return root.foreground
-    }
-  }
   readonly property string gpuModeChoices: String(root.statsInfo.platform_choices || "")
   readonly property bool asusctlAvailable: String(root.statsInfo.asusctl_available || "") === "1"
   // GPU power modes need an AMD platform, asusctl, and all three choices.
@@ -343,6 +347,14 @@ BarWidget {
       case PowerProfile.Performance: return "performance"
       case PowerProfile.Balanced: return "balanced"
       default: return ""
+    }
+  }
+
+  function profileColor(name) {
+    switch (name) {
+      case "power-saver": return root.modeEcoColor
+      case "performance": return root.modePerformanceColor
+      default: return root.modeBalancedColor
     }
   }
 
@@ -714,6 +726,14 @@ BarWidget {
     }
   }
 
+  function gpuModeColor(mode) {
+    switch (mode) {
+      case "quiet": return root.modeEcoColor
+      case "performance": return root.modePerformanceColor
+      default: return root.modeBalancedColor
+    }
+  }
+
   function setGpuMode(mode) {
     if (!root.gpuModesAvailable || root.gpuSwitching) return
     if (root.gpuModes.indexOf(String(mode)) === -1) return
@@ -993,7 +1013,7 @@ BarWidget {
       bar: root.bar
       text: root.profileIcon(root.shownProfile)
       labelText: ""
-      foreground: root.batteryColor
+      foreground: root.profileColor(root.shownProfile)
       tooltipText: root.tooltipText
       onPressed: function(mouseButton) {
         if (mouseButton === Qt.RightButton) root.cycleStep(1)
@@ -1012,7 +1032,7 @@ BarWidget {
       bar: root.bar
       text: root.gpuModeBarIcon(root.gpuMode)
       labelText: ""
-      foreground: root.gpuIconColor
+      foreground: root.gpuModeColor(root.gpuMode)
       tooltipText: strings.t("gpu.barTooltip").arg(root.gpuModeLabel(root.gpuMode))
       onPressed: function(mouseButton) {
         if (mouseButton === Qt.LeftButton) root.openTab("gpu")
@@ -1372,6 +1392,7 @@ BarWidget {
                 width: (profileRow.width - profileRow.spacing * (root.profiles.length - 1)) / root.profiles.length
                 label: root.profileShortLabel(modelData)
                 iconText: root.profileIcon(modelData)
+                iconColor: root.profileColor(modelData)
                 selected: root.activeProfile === modelData
                 foreground: root.foreground
                 fontFamily: root.fontFamily
@@ -1434,6 +1455,7 @@ BarWidget {
               width: (gpuRow.width - gpuRow.spacing * (root.gpuModes.length - 1)) / root.gpuModes.length
               label: root.gpuModeLabel(modelData)
               iconText: root.gpuModeIcon(modelData)
+              iconColor: root.gpuModeColor(modelData)
               selected: root.gpuMode === modelData
               foreground: root.foreground
               fontFamily: root.fontFamily
@@ -1631,6 +1653,7 @@ BarWidget {
               width: (gpuTabRow.width - gpuTabRow.spacing * (root.gpuModes.length - 1)) / root.gpuModes.length
               label: root.gpuModeLabel(modelData)
               iconText: root.gpuModeIcon(modelData)
+              iconColor: root.gpuModeColor(modelData)
               selected: root.gpuMode === modelData
               foreground: root.foreground
               fontFamily: root.fontFamily
@@ -2403,6 +2426,7 @@ BarWidget {
 
     property string label: ""
     property string iconText: ""
+    property color iconColor: Commons.Color.accent
     property bool selected: false
     property color foreground: Commons.Color.popups.text
     property string fontFamily: Style.font.family
@@ -2429,7 +2453,7 @@ BarWidget {
         anchors.horizontalCenter: parent.horizontalCenter
         textFormat: Text.PlainText
         text: choice.iconText
-        color: choice.selected ? Commons.Color.accent : choice.foreground
+        color: choice.iconColor
         font.family: choice.fontFamily
         font.pixelSize: Style.font.subtitle
       }
@@ -2439,7 +2463,7 @@ BarWidget {
         width: choice.width - Style.space(8)
         textFormat: Text.PlainText
         text: choice.label
-        color: choice.selected ? Commons.Color.accent : Qt.darker(choice.foreground, 1.3)
+        color: choice.selected ? choice.iconColor : Qt.darker(choice.foreground, 1.3)
         font.family: choice.fontFamily
         font.pixelSize: Style.font.caption
         font.bold: choice.selected

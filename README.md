@@ -108,14 +108,16 @@ The Overview shows the battery charge, its current flow in watts, the battery
 size, its health, and the time left at the current draw (time to full while
 charging). The time estimate uses the battery's actual capacity, so health is
 included, and it disappears when a charge threshold or a full battery stops the
-flow. The settings tab toggles two independent bar labels:
+flow. The TLP icon follows the active profile: green for power-saver, the theme
+accent for balanced, and red for performance. The settings tab toggles two
+independent bar labels:
 
 - **Battery percentage** — `79%` beside the TLP icon.
 - **Power draw** — `−7.4 W` while discharging and `+15.2 W` while charging,
   `0 W` at a full battery or at the configured charge threshold (80%, 100%).
 - **GPU mode icon** — a fan for quiet, a graphics card for balanced, and a
-  rocket for performance, coloured by the mode (quiet muted, balanced normal,
-  performance accent); left click opens GPU.
+  rocket for performance, coloured green, accent, and red by the mode; left
+  click opens GPU.
 - **Turbo Boost icon** — a lightning bolt when boost is on, a crossed bolt when
   off; left click opens CPU.
 
@@ -141,14 +143,19 @@ TLP mode, GPU mode, Turbo Boost, watts, and charge. The order is stored as
 
 ## Colour
 
-The bar icon, the battery heading, the charge bar, and the charge and power
-values follow the battery state: the theme accent while charging, full, or
-holding at the configured limit; the normal text colour on battery above 40%;
-the theme warning colour down to 20%, an amber mix down to 10%, and the urgent
-colour at 10% or below. If a theme's warning or urgent is nearly as grey as its
-foreground, its saturation is raised to 0.55 so the level stays visible while
-keeping the theme's hue. The bar icon shows this colour even with both labels
-turned off.
+The battery icon in the Overview, the battery heading, the charge bar, and the
+charge and power values follow the battery state: the theme accent while
+charging, full, or holding at the configured limit; the normal text colour on
+battery above 40%; the theme warning colour down to 20%, an amber mix down to
+10%, and the urgent colour at 10% or below. If a theme's warning or urgent is
+nearly as grey as its foreground, its saturation is raised to 0.55 so the level
+stays visible while keeping the theme's hue.
+
+The TLP profile and GPU mode indicators use their own colours: green for
+power-saver and quiet, the theme accent for balanced, and red for performance.
+The green keeps the accent's lightness and a readable saturation, so it sits in
+the theme rather than being a fixed swatch. The same colours mark the mode
+choices in the Overview and GPU tabs.
 
 Settings are stored in the widget's `shell.json` entry, so they can also be set
 from a terminal:
