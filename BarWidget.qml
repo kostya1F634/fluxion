@@ -64,12 +64,16 @@ BarWidget {
   property var displayOptions: ({
     showPercentage: setting("showPercentage", false) === true,
     showWatts: setting("showWatts", false) === true,
+    showGpuIcon: setting("showGpuIcon", true) !== false,
+    showTurboIcon: setting("showTurboIcon", true) !== false,
     sensorInterval: root.normalizeSensorInterval(setting("sensorInterval", 2)),
-    barOrder: root.normalizeBarOrder(setting("barOrder", ["watts", "icon", "percentage"])),
+    barOrder: root.normalizeBarOrder(setting("barOrder", ["icon", "gpu", "turbo", "watts", "percentage"])),
     backendEnabled: setting("backendEnabled", true) !== false
   })
   readonly property bool showPercentage: root.displayOptions.showPercentage === true
   readonly property bool showWatts: root.displayOptions.showWatts === true
+  readonly property bool showGpuIcon: root.displayOptions.showGpuIcon !== false
+  readonly property bool showTurboIcon: root.displayOptions.showTurboIcon !== false
   readonly property real sensorInterval: root.normalizeSensorInterval(root.displayOptions.sensorInterval)
   readonly property var barOrder: root.normalizeBarOrder(root.displayOptions.barOrder)
   readonly property bool backendEnabled: root.displayOptions.backendEnabled !== false
@@ -215,6 +219,13 @@ BarWidget {
   // ---- CPU / GPU telemetry and capability checks ----
   readonly property string cpuVendor: String(root.statsInfo.cpu_vendor || "")
   readonly property string gpuMode: String(root.statsInfo.platform_profile || "")
+  readonly property color gpuIconColor: {
+    switch (root.gpuMode) {
+      case "quiet": return Commons.Color.muted
+      case "performance": return Commons.Color.accent
+      default: return root.foreground
+    }
+  }
   readonly property string gpuModeChoices: String(root.statsInfo.platform_choices || "")
   readonly property bool asusctlAvailable: String(root.statsInfo.asusctl_available || "") === "1"
   // GPU power modes need an AMD platform, asusctl, and all three choices.
@@ -555,13 +566,17 @@ BarWidget {
   }
 
   function normalizeBarOrder(value) {
-    var known = ["watts", "icon", "percentage"]
+    var known = ["icon", "gpu", "turbo", "watts", "percentage"]
     var source = Array.isArray(value) ? value : (typeof value === "string" ? value.split(",") : [])
     var order = []
     for (var i = 0; i < source.length; i++) {
       var element = String(source[i]).trim()
       if (known.indexOf(element) !== -1 && order.indexOf(element) === -1) order.push(element)
     }
+    if (order.indexOf("icon") === -1) order.unshift("icon")
+    var insertAt = order.indexOf("icon") + 1
+    if (order.indexOf("gpu") === -1) order.splice(insertAt++, 0, "gpu")
+    if (order.indexOf("turbo") === -1) order.splice(insertAt++, 0, "turbo")
     for (var j = 0; j < known.length; j++) {
       if (order.indexOf(known[j]) === -1) order.push(known[j])
     }
@@ -572,6 +587,8 @@ BarWidget {
     switch (element) {
       case "watts": return strings.t("tlp.settings.orderWatts")
       case "percentage": return strings.t("tlp.settings.orderCharge")
+      case "gpu": return strings.t("tlp.settings.orderGpu")
+      case "turbo": return strings.t("tlp.settings.orderTurbo")
       default: return strings.t("tlp.settings.orderIcon")
     }
   }
@@ -579,6 +596,8 @@ BarWidget {
   function barElementVisible(element) {
     if (element === "watts") return root.showWatts && !root.vertical && root.powerText !== ""
     if (element === "percentage") return root.showPercentage && !root.vertical && root.batteryPercentText !== ""
+    if (element === "gpu") return root.showGpuIcon && root.gpuModesAvailable
+    if (element === "turbo") return root.showTurboIcon && root.boostAvailable
     return true
   }
 
@@ -593,6 +612,8 @@ BarWidget {
     var next = {
       showPercentage: root.showPercentage,
       showWatts: root.showWatts,
+      showGpuIcon: root.showGpuIcon,
+      showTurboIcon: root.showTurboIcon,
       sensorInterval: root.sensorInterval,
       barOrder: root.normalizeBarOrder(value),
       backendEnabled: root.backendEnabled
@@ -690,6 +711,8 @@ BarWidget {
     }
     entry.showPercentage = next.showPercentage
     entry.showWatts = next.showWatts
+    entry.showGpuIcon = next.showGpuIcon
+    entry.showTurboIcon = next.showTurboIcon
     entry.sensorInterval = next.sensorInterval
     entry.barOrder = next.barOrder
     entry.backendEnabled = next.backendEnabled
@@ -702,10 +725,13 @@ BarWidget {
   // clock's format switch does. All values go into every write so a second
   // change moments later cannot drop the first one.
   function toggleSetting(name) {
-    if (name !== "showPercentage" && name !== "showWatts") return
+    if (name !== "showPercentage" && name !== "showWatts"
+        && name !== "showGpuIcon" && name !== "showTurboIcon") return
     var next = {
       showPercentage: root.showPercentage,
       showWatts: root.showWatts,
+      showGpuIcon: root.showGpuIcon,
+      showTurboIcon: root.showTurboIcon,
       sensorInterval: root.sensorInterval,
       barOrder: root.barOrder,
       backendEnabled: root.backendEnabled
@@ -719,6 +745,8 @@ BarWidget {
     var next = {
       showPercentage: root.showPercentage,
       showWatts: root.showWatts,
+      showGpuIcon: root.showGpuIcon,
+      showTurboIcon: root.showTurboIcon,
       sensorInterval: root.normalizeSensorInterval(value),
       barOrder: root.barOrder,
       backendEnabled: root.backendEnabled
@@ -860,6 +888,8 @@ BarWidget {
         visible: root.barElementVisible(modelData)
         sourceComponent: modelData === "watts" ? wattsPart
           : modelData === "percentage" ? percentPart
+          : modelData === "gpu" ? gpuPart
+          : modelData === "turbo" ? turboPart
           : iconPart
       }
     }
@@ -918,6 +948,36 @@ BarWidget {
     }
   }
 
+  Component {
+    id: gpuPart
+
+    BarIconButton {
+      bar: root.bar
+      text: "󰢮"
+      labelText: ""
+      foreground: root.gpuIconColor
+      tooltipText: strings.t("gpu.barTooltip").arg(root.gpuModeLabel(root.gpuMode))
+      onPressed: function(mouseButton) {
+        if (mouseButton === Qt.LeftButton) root.openTab("gpu")
+      }
+    }
+  }
+
+  Component {
+    id: turboPart
+
+    BarIconButton {
+      bar: root.bar
+      text: root.boostEnabled ? "󰉁" : "󰉃"
+      labelText: ""
+      foreground: root.boostEnabled ? Commons.Color.accent : Commons.Color.muted
+      tooltipText: strings.t(root.boostEnabled ? "cpu.turboOn" : "cpu.turboOff")
+      onPressed: function(mouseButton) {
+        if (mouseButton === Qt.LeftButton) root.openTab("cpu")
+      }
+    }
+  }
+
   ShellIpc {
     target: "kostya.tlp-power"
 
@@ -934,6 +994,8 @@ BarWidget {
     function showSettings(): void { root.openTab("settings") }
     function togglePercentage(): void { root.toggleSetting("showPercentage") }
     function toggleWatts(): void { root.toggleSetting("showWatts") }
+    function toggleGpuIcon(): void { root.toggleSetting("showGpuIcon") }
+    function toggleTurboIcon(): void { root.toggleSetting("showTurboIcon") }
     function sensorInterval(seconds: string): void { root.setSensorInterval(seconds) }
     function setBarOrder(order: string): void { root.setBarOrder(order) }
     function gpuQuiet(): void { root.setGpuMode("quiet") }
@@ -1138,6 +1200,8 @@ BarWidget {
       var next = {
         showPercentage: root.showPercentage,
         showWatts: root.showWatts,
+        showGpuIcon: root.showGpuIcon,
+        showTurboIcon: root.showTurboIcon,
         sensorInterval: root.sensorInterval,
         barOrder: root.barOrder,
         backendEnabled: root.backendPending
@@ -2092,6 +2156,30 @@ BarWidget {
           foreground: root.foreground
           fontFamily: root.fontFamily
           onClicked: root.toggleSetting("showWatts")
+        }
+
+        Toggle {
+          width: parent.width
+          label: strings.t("tlp.settings.gpuIcon")
+          description: strings.t("tlp.settings.gpuIconHint")
+          checked: root.showGpuIcon
+          enabled: root.gpuModesAvailable
+          opacity: enabled ? 1 : 0.55
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onClicked: root.toggleSetting("showGpuIcon")
+        }
+
+        Toggle {
+          width: parent.width
+          label: strings.t("tlp.settings.turboIcon")
+          description: strings.t("tlp.settings.turboIconHint")
+          checked: root.showTurboIcon
+          enabled: root.boostAvailable
+          opacity: enabled ? 1 : 0.55
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onClicked: root.toggleSetting("showTurboIcon")
         }
 
         PanelSectionHeader {

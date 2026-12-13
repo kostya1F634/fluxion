@@ -3,11 +3,12 @@
 An Omarchy bar widget for [TLP](https://linrunner.de/tlp/) power profiles,
 battery monitoring, AMD GPU power modes, and CPU/GPU sensors.
 
-The bar reads left to right as **watts, mode icon, battery percentage** when the
-labels are enabled; the Settings tab can reorder those three elements. Left
-click opens the popup; right click or the scroll wheel steps TLP profiles.
-Changes made elsewhere (for example `tlpctl performance`) update the widget
-immediately over D-Bus.
+The bar shows the TLP profile icon, the GPU mode icon, the Turbo Boost icon,
+and optionally the watt and battery labels. The default order is **TLP mode,
+GPU mode, Turbo Boost, watts, charge**; the Settings tab can reorder and hide
+the icons and labels. Left click opens the popup; right click or the scroll wheel
+steps TLP profiles. Changes made elsewhere (for example `tlpctl performance`)
+update the widget immediately over D-Bus.
 
 ## Tabs
 
@@ -110,6 +111,14 @@ flow. The settings tab toggles two independent bar labels:
 - **Battery percentage** — `79%` beside the TLP icon.
 - **Power draw** — `−7.4 W` while discharging and `+15.2 W` while charging,
   `0 W` at a full battery or at the configured charge threshold (80%, 100%).
+- **GPU mode icon** — a graphics-card glyph coloured by the current GPU mode
+  (quiet muted, balanced normal, performance accent); left click opens GPU.
+- **Turbo Boost icon** — a lightning bolt when boost is on, a crossed bolt when
+  off; left click opens CPU.
+
+The GPU and Turbo icons are on by default and can be switched off under Settings
+→ Bar display. They are hidden when the hardware exposes no GPU modes or boost
+control. The Settings tab also reorders all five elements.
 
 Both read live and also appear in the Overview tab whether the bar labels are
 on or not. The percentage comes from UPower; the watt label uses the
@@ -122,9 +131,10 @@ readings: **0.1, 0.2, 0.5, 1, 2, 5, or 10 seconds**, 2 s by default. Shorter
 intervals are more responsive and read the hardware more often; 0.1 s is very
 frequent. The setting is stored as `sensorInterval` in shell.json.
 
-The **Bar order** section moves the three bar elements with the arrow buttons.
-The order is stored as `barOrder` in shell.json, for example
-`["watts", "icon", "percentage"]`.
+The **Bar order** section moves the five bar elements with the arrow buttons:
+TLP mode, GPU mode, Turbo Boost, watts, and charge. The order is stored as
+`barOrder` in shell.json, for example
+`["icon", "gpu", "turbo", "watts", "percentage"]`.
 
 ## Colour
 
@@ -159,7 +169,7 @@ omarchy bar set kostya.tlp-power showWatts true
 - **Left click** — open the popup.
 - **Right click** — switch to the next TLP profile.
 - **Scroll** — step through the TLP profiles.
-- **IPC** — `omarchy-shell kostya.tlp-power toggle|cycle|refresh|showOverview|showGpu|showCpu|showAdvanced|showDiag|showSettings|gpuQuiet|gpuBalanced|gpuPerformance|toggleBoost|toggleChargeLimit|toggleBackend|togglePercentage|toggleWatts|sensorInterval <seconds>|setBarOrder <watts,icon,percentage>`.
+- **IPC** — `omarchy-shell kostya.tlp-power toggle|cycle|refresh|showOverview|showGpu|showCpu|showAdvanced|showDiag|showSettings|gpuQuiet|gpuBalanced|gpuPerformance|toggleBoost|toggleChargeLimit|toggleBackend|togglePercentage|toggleWatts|toggleGpuIcon|toggleTurboIcon|sensorInterval <seconds>|setBarOrder <icon,gpu,turbo,watts,percentage>`.
 
 The active TLP profile is TLP's own, chosen by `tlp-pd`; the widget keeps no
 separate profile setting. The GPU mode is the platform profile, so it follows
