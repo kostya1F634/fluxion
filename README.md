@@ -145,7 +145,9 @@ The bar icon, the battery heading, the charge bar, and the charge and power
 values follow the battery state: the theme accent while charging, full, or
 holding at the configured limit; the normal text colour on battery above 40%;
 the theme warning colour down to 20%, an amber mix down to 10%, and the urgent
-colour at 10% or below. The bar icon shows this colour even with both labels
+colour at 10% or below. If a theme's warning or urgent is nearly as grey as its
+foreground, its saturation is raised to 0.55 so the level stays visible while
+keeping the theme's hue. The bar icon shows this colour even with both labels
 turned off.
 
 Settings are stored in the widget's `shell.json` entry, so they can also be set

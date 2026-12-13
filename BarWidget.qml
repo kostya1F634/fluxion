@@ -113,6 +113,18 @@ BarWidget {
     var device = UPower.displayDevice
     return root.batteryPresent ? Math.max(0, Math.min(1, device.percentage)) : 0
   }
+  // A few themes ship warning/urgent almost as grey as the foreground
+  // (Bellerophon: #9b917a warning next to #dbc6b3 text), which makes the
+  // level look uncoloured. Lift only the saturation, keeping the theme's hue
+  // and lightness, so the state still reads as yellow/red without inventing
+  // colours that fight the palette.
+  function vivid(base, minSaturation) {
+    if (!base) return root.foreground
+    if (base.hslSaturation >= minSaturation) return base
+    return Qt.hsla(base.hslHue, minSaturation, base.hslLightness, base.a)
+  }
+  readonly property color batteryWarning: root.vivid(Commons.Color.warning, 0.55)
+  readonly property color batteryUrgent: root.vivid(Commons.Color.urgent, 0.55)
   // Charging, full, and a charge threshold read as the theme's positive accent.
   // On battery the level takes over: the theme's warning through amber to
   // urgent, so a dropping battery changes colour before it changes text.
@@ -123,9 +135,9 @@ BarWidget {
         || device.state === UPowerDeviceState.FullyCharged
         || device.state === UPowerDeviceState.PendingCharge) return Commons.Color.accent
     var percent = root.batteryFraction * 100
-    if (percent <= 10) return Commons.Color.urgent
-    if (percent <= 20) return Util.mix(Commons.Color.warning, Commons.Color.urgent, 0.55)
-    if (percent <= 40) return Commons.Color.warning
+    if (percent <= 10) return root.batteryUrgent
+    if (percent <= 20) return Util.mix(root.batteryWarning, root.batteryUrgent, 0.55)
+    if (percent <= 40) return root.batteryWarning
     return root.foreground
   }
   readonly property string batteryPercentText: root.batteryPresent
