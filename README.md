@@ -2,6 +2,8 @@
 
 Plugin ID: `io.github.kostya1f634.fluxion`.
 
+![Fluxion](preview.png)
+
 Fluxion is an Omarchy bar widget for [TLP](https://linrunner.de/tlp/) power
 profiles, battery monitoring, AMD GPU power modes, and CPU/GPU sensors.
 
