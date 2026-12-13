@@ -50,12 +50,28 @@ BarWidget {
   property var displayOptions: ({
     showPercentage: setting("showPercentage", false) === true,
     showWatts: setting("showWatts", false) === true,
-    sensorInterval: root.normalizeSensorInterval(setting("sensorInterval", 2))
+    sensorInterval: root.normalizeSensorInterval(setting("sensorInterval", 2)),
+    barOrder: root.normalizeBarOrder(setting("barOrder", ["watts", "icon", "percentage"]))
   })
   readonly property bool showPercentage: root.displayOptions.showPercentage === true
   readonly property bool showWatts: root.displayOptions.showWatts === true
   readonly property real sensorInterval: root.normalizeSensorInterval(root.displayOptions.sensorInterval)
+  readonly property var barOrder: root.normalizeBarOrder(root.displayOptions.barOrder)
   readonly property var sensorIntervalValues: [0.1, 0.2, 0.5, 1, 2, 5, 10]
+  readonly property real barSpacing: Style.space(4)
+  readonly property real barWattsWidth: wattsMetrics.advanceWidth
+  readonly property real barPercentWidth: percentMetrics.advanceWidth
+  readonly property real barContentWidth: {
+    var total = 0
+    var count = 0
+    for (var i = 0; i < root.barOrder.length; i++) {
+      var element = root.barOrder[i]
+      if (!root.barElementVisible(element)) continue
+      total += root.barElementWidth(element)
+      count++
+    }
+    return total + (count > 1 ? root.barSpacing * (count - 1) : 0)
+  }
 
   readonly property string shownProfile: activeProfile !== "" ? activeProfile : "balanced"
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
@@ -131,9 +147,13 @@ BarWidget {
     var raw = String(root.batteryInfo.rate || "")
     if (raw === "") return root.powerText
     var watts = Math.abs(parseFloat(raw))
-    var atLimit = root.batteryInfo.state === "holding" || root.batteryInfo.state === "fully-charged"
+    var state = String(root.batteryInfo.state || "")
+    var atLimit = state === "holding" || state === "fully-charged" || state === "empty"
     if (atLimit || !isFinite(watts) || watts < 0.05) return "0 W"
-    return Commons.I18n.formatNumber(watts, 1) + " W"
+    var direction = state === "charging"
+      ? "charging"
+      : (state === "discharging" || UPower.onBattery ? "discharging" : "")
+    return root.formatSignedPower(watts, direction)
   }
   // The battery's flow in watts: consumption on battery, charge input on AC.
   // A full battery or a charge threshold (80%, 100%, as configured) means no
@@ -161,7 +181,11 @@ BarWidget {
         || (!UPower.onBattery && root.batteryFraction >= 0.995)
     }
     if (atLimit || !isFinite(watts) || watts < 0.05) return "0 W"
-    return Commons.I18n.formatNumber(watts, 1) + " W"
+    var direction = ""
+    if (sysfsStatus !== "") direction = sysfsStatus.toLowerCase()
+    else if (device.state === UPowerDeviceState.Charging) direction = "charging"
+    else if (device.state === UPowerDeviceState.Discharging || UPower.onBattery) direction = "discharging"
+    return root.formatSignedPower(watts, direction)
   }
   readonly property var chargingIcons: ["󰢜", "󰂆", "󰂇", "󰂈", "󰢝", "󰂉", "󰢞", "󰂊", "󰂋", "󰂅"]
   readonly property var batteryIcons: ["󰁺", "󰁻", "󰁼", "󰁽", "󰁾", "󰁿", "󰂀", "󰂁", "󰂂", "󰁹"]
@@ -337,6 +361,70 @@ BarWidget {
     return Commons.I18n.formatNumber(value / 1000000000, 2) + " GHz"
   }
 
+  function formatSignedPower(watts, direction) {
+    var value = Commons.I18n.formatNumber(watts, 1) + " W"
+    if (direction === "charging") return "+" + value
+    if (direction === "discharging") return "−" + value
+    return value
+  }
+
+  function normalizeBarOrder(value) {
+    var known = ["watts", "icon", "percentage"]
+    var source = Array.isArray(value) ? value : (typeof value === "string" ? value.split(",") : [])
+    var order = []
+    for (var i = 0; i < source.length; i++) {
+      var element = String(source[i]).trim()
+      if (known.indexOf(element) !== -1 && order.indexOf(element) === -1) order.push(element)
+    }
+    for (var j = 0; j < known.length; j++) {
+      if (order.indexOf(known[j]) === -1) order.push(known[j])
+    }
+    return order
+  }
+
+  function barElementLabel(element) {
+    switch (element) {
+      case "watts": return strings.t("tlp.settings.orderWatts")
+      case "percentage": return strings.t("tlp.settings.orderCharge")
+      default: return strings.t("tlp.settings.orderIcon")
+    }
+  }
+
+  function barElementVisible(element) {
+    if (element === "watts") return root.showWatts && !root.vertical && root.powerText !== ""
+    if (element === "percentage") return root.showPercentage && !root.vertical && root.batteryPercentText !== ""
+    return true
+  }
+
+  function barElementWidth(element) {
+    if (!root.barElementVisible(element)) return 0
+    if (element === "watts") return root.barWattsWidth
+    if (element === "percentage") return root.barPercentWidth
+    return root.vertical ? root.barSize : Style.bar.iconSlot
+  }
+
+  function setBarOrder(value) {
+    var next = {
+      showPercentage: root.showPercentage,
+      showWatts: root.showWatts,
+      sensorInterval: root.sensorInterval,
+      barOrder: root.normalizeBarOrder(value)
+    }
+    root.displayOptions = next
+    root.persistSettings(next)
+  }
+
+  function moveBarElement(index, delta) {
+    if (index < 0 || index >= root.barOrder.length) return
+    var target = index + delta
+    if (target < 0 || target >= root.barOrder.length) return
+    var nextOrder = root.barOrder.slice()
+    var moved = nextOrder[index]
+    nextOrder[index] = nextOrder[target]
+    nextOrder[target] = moved
+    root.setBarOrder(nextOrder)
+  }
+
   function gpuModeLabel(mode) {
     switch (mode) {
       case "quiet": return strings.t("gpu.quiet")
@@ -424,6 +512,7 @@ BarWidget {
     entry.showPercentage = next.showPercentage
     entry.showWatts = next.showWatts
     entry.sensorInterval = next.sensorInterval
+    entry.barOrder = next.barOrder
     root.settings = entry
     if (root.bar && root.bar.shell && typeof root.bar.shell.updateEntryInline === "function")
       root.bar.shell.updateEntryInline(root.moduleName, entry)
@@ -437,7 +526,8 @@ BarWidget {
     var next = {
       showPercentage: root.showPercentage,
       showWatts: root.showWatts,
-      sensorInterval: root.sensorInterval
+      sensorInterval: root.sensorInterval,
+      barOrder: root.barOrder
     }
     next[name] = !next[name]
     root.displayOptions = next
@@ -448,7 +538,8 @@ BarWidget {
     var next = {
       showPercentage: root.showPercentage,
       showWatts: root.showWatts,
-      sensorInterval: root.normalizeSensorInterval(value)
+      sensorInterval: root.normalizeSensorInterval(value),
+      barOrder: root.barOrder
     }
     root.displayOptions = next
     root.persistSettings(next)
@@ -557,8 +648,8 @@ BarWidget {
   }
 
   visible: true
-  implicitWidth: barRow.implicitWidth
-  implicitHeight: barRow.implicitHeight
+  implicitWidth: root.barContentWidth
+  implicitHeight: root.barSize
 
   Accessible.role: Accessible.Button
   Accessible.name: root.tooltipText
@@ -567,51 +658,64 @@ BarWidget {
   Row {
     id: barRow
     anchors.centerIn: parent
-    width: implicitWidth
-    height: implicitHeight
-    spacing: Style.space(4)
+    width: root.barContentWidth
+    height: root.barSize
+    spacing: root.barSpacing
 
-    // Watts first, then the mode icon, then the charge left.
-    Item {
-      id: wattsItem
-      visible: root.showWatts && !root.vertical && root.powerText !== ""
-      implicitWidth: visible ? wattsLabel.implicitWidth : 0
-      implicitHeight: root.barSize
-      width: implicitWidth
-      height: implicitHeight
+    Repeater {
+      model: root.barOrder
 
-      Text {
-        id: wattsLabel
-        anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: root.powerText
-        color: root.batteryColor
-        font.family: root.fontFamily
-        font.pixelSize: Style.bar.iconFont
-        renderType: Text.NativeRendering
-      }
+      delegate: Loader {
+        required property string modelData
 
-      MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onEntered: if (root.bar) root.bar.showTooltip(root, root.tooltipText)
-        onExited: if (root.bar) root.bar.hideTooltip(root)
-        onClicked: function(mouse) {
-          if (mouse.button === Qt.RightButton) root.cycleStep(1)
-          else root.toggle()
-        }
-        onWheel: function(wheel) {
-          if (wheel.angleDelta.y !== 0) root.cycleStep(wheel.angleDelta.y > 0 ? 1 : -1)
-        }
+        width: root.barElementWidth(modelData)
+        height: root.barSize
+        visible: root.barElementVisible(modelData)
+        sourceComponent: modelData === "watts" ? wattsPart
+          : modelData === "percentage" ? percentPart
+          : iconPart
       }
     }
+  }
+
+  TextMetrics {
+    id: wattsMetrics
+    font.family: root.fontFamily
+    font.pixelSize: Style.bar.iconFont
+    text: root.showWatts && !root.vertical ? root.powerText : ""
+  }
+
+  TextMetrics {
+    id: percentMetrics
+    font.family: root.fontFamily
+    font.pixelSize: Style.bar.iconFont
+    text: root.showPercentage && !root.vertical ? root.batteryPercentText : ""
+  }
+
+  Component {
+    id: wattsPart
+
+    BarText {
+      text: root.showWatts && !root.vertical ? root.powerText : ""
+      foreground: root.batteryColor
+      fontFamily: root.fontFamily
+    }
+  }
+
+  Component {
+    id: percentPart
+
+    BarText {
+      text: root.showPercentage && !root.vertical ? root.batteryPercentText : ""
+      foreground: root.batteryColor
+      fontFamily: root.fontFamily
+    }
+  }
+
+  Component {
+    id: iconPart
 
     BarIconButton {
-      id: button
-      width: implicitWidth
-      height: implicitHeight
       bar: root.bar
       text: root.profileIcon(root.shownProfile)
       labelText: ""
@@ -623,42 +727,6 @@ BarWidget {
       }
       onWheelMoved: function(delta) {
         if (delta !== 0) root.cycleStep(delta > 0 ? 1 : -1)
-      }
-    }
-
-    Item {
-      id: percentItem
-      visible: root.showPercentage && !root.vertical && root.batteryPercentText !== ""
-      implicitWidth: visible ? percentLabel.implicitWidth : 0
-      implicitHeight: root.barSize
-      width: implicitWidth
-      height: implicitHeight
-
-      Text {
-        id: percentLabel
-        anchors.verticalCenter: parent.verticalCenter
-        textFormat: Text.PlainText
-        text: root.batteryPercentText
-        color: root.batteryColor
-        font.family: root.fontFamily
-        font.pixelSize: Style.bar.iconFont
-        renderType: Text.NativeRendering
-      }
-
-      MouseArea {
-        anchors.fill: parent
-        acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
-        hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onEntered: if (root.bar) root.bar.showTooltip(root, root.tooltipText)
-        onExited: if (root.bar) root.bar.hideTooltip(root)
-        onClicked: function(mouse) {
-          if (mouse.button === Qt.RightButton) root.cycleStep(1)
-          else root.toggle()
-        }
-        onWheel: function(wheel) {
-          if (wheel.angleDelta.y !== 0) root.cycleStep(wheel.angleDelta.y > 0 ? 1 : -1)
-        }
       }
     }
   }
@@ -680,6 +748,7 @@ BarWidget {
     function togglePercentage(): void { root.toggleSetting("showPercentage") }
     function toggleWatts(): void { root.toggleSetting("showWatts") }
     function sensorInterval(seconds: string): void { root.setSensorInterval(seconds) }
+    function setBarOrder(order: string): void { root.setBarOrder(order) }
     function gpuQuiet(): void { root.setGpuMode("quiet") }
     function gpuBalanced(): void { root.setGpuMode("balanced") }
     function gpuPerformance(): void { root.setGpuMode("performance") }
@@ -1539,6 +1608,85 @@ BarWidget {
           wrapMode: Text.WordWrap
         }
 
+        PanelSectionHeader {
+          text: strings.t("tlp.settings.orderTitle")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+
+        Column {
+          width: parent.width
+          spacing: Style.space(4)
+
+          Repeater {
+            model: root.barOrder
+
+            delegate: Item {
+              required property string modelData
+              required property int index
+              width: parent.width
+              height: Style.space(30)
+
+              Text {
+                id: orderLabel
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width - orderButtons.width - Style.space(8)
+                textFormat: Text.PlainText
+                text: root.barElementLabel(modelData)
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.body
+                elide: Text.ElideRight
+              }
+
+              Row {
+                id: orderButtons
+                anchors.right: parent.right
+                anchors.verticalCenter: parent.verticalCenter
+                spacing: Style.space(2)
+
+                Button {
+                  width: Style.space(30)
+                  text: "←"
+                  fontSize: Style.font.body
+                  horizontalPadding: Style.space(2)
+                  verticalPadding: Style.space(2)
+                  bordered: true
+                  enabled: index > 0
+                  opacity: enabled ? 1 : 0.35
+                  foreground: root.foreground
+                  fontFamily: root.fontFamily
+                  onClicked: root.moveBarElement(index, -1)
+                }
+                Button {
+                  width: Style.space(30)
+                  text: "→"
+                  fontSize: Style.font.body
+                  horizontalPadding: Style.space(2)
+                  verticalPadding: Style.space(2)
+                  bordered: true
+                  enabled: index < root.barOrder.length - 1
+                  opacity: enabled ? 1 : 0.35
+                  foreground: root.foreground
+                  fontFamily: root.fontFamily
+                  onClicked: root.moveBarElement(index, 1)
+                }
+              }
+            }
+          }
+        }
+
+        Text {
+          width: parent.width
+          textFormat: Text.PlainText
+          text: strings.t("tlp.settings.orderHint")
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
         Text {
           width: parent.width
           textFormat: Text.PlainText
@@ -1614,6 +1762,43 @@ BarWidget {
     Accessible.role: Accessible.Button
     Accessible.name: choice.label
     Accessible.onPressAction: choice.clicked()
+  }
+
+  component BarText: Item {
+    id: barText
+
+    property string text: ""
+    property color foreground: Commons.Color.foreground
+    property string fontFamily: Style.font.family
+
+    visible: text !== ""
+
+    Text {
+      id: barLabel
+      anchors.centerIn: parent
+      textFormat: Text.PlainText
+      text: barText.text
+      color: barText.foreground
+      font.family: barText.fontFamily
+      font.pixelSize: Style.bar.iconFont
+      renderType: Text.NativeRendering
+    }
+
+    MouseArea {
+      anchors.fill: parent
+      acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onEntered: if (root.bar) root.bar.showTooltip(root, root.tooltipText)
+      onExited: if (root.bar) root.bar.hideTooltip(root)
+      onClicked: function(mouse) {
+        if (mouse.button === Qt.RightButton) root.cycleStep(1)
+        else root.toggle()
+      }
+      onWheel: function(wheel) {
+        if (wheel.angleDelta.y !== 0) root.cycleStep(wheel.angleDelta.y > 0 ? 1 : -1)
+      }
+    }
   }
 
   component DiagRow: Row {
