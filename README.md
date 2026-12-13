@@ -220,6 +220,7 @@ omarchy bar set io.github.kostya1f634.fluxion showWatts true
 - UPower for the battery readings (installed with Omarchy).
 - `brightnessctl` for the Overview screen and keyboard backlight sliders.
 - `jq` for the backend configuration and state helpers.
+- Git for cloning the repository and updating it with `git pull`.
 - The plugin backend at `/usr/local/libexec/fluxion/` for Advanced and
   its automatic idle/lid management; `backend/install.sh` installs it.
 - `pkexec` for changing CPU Turbo Boost, applying Advanced, the battery limit,
@@ -239,7 +240,41 @@ changes made with `asusctl` or `powerprofilesctl` while the popup is open.
 
 ## Install
 
-One-time root setup for Advanced (also removes the old Power Manager backend):
+Fluxion is not listed in the Omarchy Marketplace yet. Install it from its
+public GitHub repository into Omarchy's plugin directory. Omarchy only loads
+local plugins from `~/.config/omarchy/plugins/<plugin-id>/`, and this plugin's
+ID is `io.github.kostya1f634.fluxion`.
+
+Clone the repository:
+
+```bash
+mkdir -p ~/.config/omarchy/plugins
+git clone https://github.com/kostya1F634/fluxion.git \
+  ~/.config/omarchy/plugins/io.github.kostya1f634.fluxion
+```
+
+If that directory already exists, update it instead:
+
+```bash
+cd ~/.config/omarchy/plugins/io.github.kostya1f634.fluxion
+git pull --ff-only
+```
+
+If you downloaded a ZIP instead, unpack it so that `manifest.json` is directly
+inside `~/.config/omarchy/plugins/io.github.kostya1f634.fluxion/`; a Git clone
+is preferred because later updates can use `git pull --ff-only`.
+
+Rescan and enable the widget:
+
+```bash
+omarchy-shell shell rescanPlugins
+omarchy plugin validate ~/.config/omarchy/plugins/io.github.kostya1f634.fluxion
+omarchy plugin enable io.github.kostya1f634.fluxion --section right
+```
+
+The backend is optional and only needed for Advanced automatic management,
+idle/lid rules, the hardware battery limit, and TLP-owned GPU/Turbo following.
+Install it once as root (it also removes the old Power Manager backend):
 
 ```bash
 sudo ~/.config/omarchy/plugins/io.github.kostya1f634.fluxion/backend/install.sh
@@ -253,13 +288,6 @@ refreshes the helpers and leaves the udev/logind hooks off.
 If you are migrating from the old `kostya.tlp-power` id, this installer also
 removes the old backend files. When `~/.config/fluxion.json` does not exist yet,
 it fills it from the old `kostya-tlp-power.json` config.
-
-Then enable the widget:
-
-```bash
-omarchy plugin validate ~/.config/omarchy/plugins/io.github.kostya1f634.fluxion
-omarchy plugin enable io.github.kostya1f634.fluxion --section right
-```
 
 If the TLP row is dimmed, check the daemon:
 
