@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls as QQC
 import Quickshell
 import Quickshell.Io
 import Quickshell.Services.UPower
@@ -41,8 +42,16 @@ BarWidget {
   property bool boostBusy: false
   property bool boostFailed: false
   property bool boostPending: false
-  property bool limitBusy: false
-  property bool limitFailed: false
+  // Advanced: the shared Omarchy Power Manager config and its backend.
+  property var powerConfig: ({})
+  property var editConfig: ({})
+  property bool powerConfigLoaded: false
+  property bool configBusy: false
+  property bool configError: false
+  property string pendingConfigWrite: ""
+  property int pendingBatteryLimit: 100
+  property bool pendingLimitInitialized: false
+  property bool autoProfileBusy: false
 
   // Bar display options, stored in this widget's shell.json entry. The local
   // object keeps two quick toggles from racing on a stale `settings` echo:
@@ -85,6 +94,7 @@ BarWidget {
     var device = UPower.displayDevice
     return !!(device && device.isPresent)
   }
+  readonly property bool pluggedIn: !UPower.onBattery
   readonly property real batteryFraction: {
     var device = UPower.displayDevice
     return root.batteryPresent ? Math.max(0, Math.min(1, device.percentage)) : 0
@@ -129,17 +139,21 @@ BarWidget {
   readonly property string batteryTimeLabel: root.batteryInfo.state === "charging"
     ? strings.t("tlp.overview.timeToFull")
     : strings.t("tlp.overview.timeLeft")
-  readonly property bool batteryLimitSupported: String(root.batteryInfo.limit_supported || "") === "1"
-  readonly property bool batteryLimitOn: {
-    var state = String(root.batteryInfo.limit_state || "")
-    return state === "on" || state === "once"
-  }
-  readonly property string batteryLimitThreshold: {
-    var threshold = String(root.batteryInfo.threshold || "")
-    if (threshold !== "") return threshold
-    var end = String(root.batteryInfo.limit_end || "")
-    return end !== "" ? end + "%" : "—"
-  }
+  readonly property bool batteryLimitSupported: String(root.statsInfo.battery_limit_supported || "") === "1"
+  readonly property int hardwareBatteryLimit: Number(root.statsInfo.battery_limit || 100)
+  readonly property bool batteryProtectionChecked: root.pendingBatteryLimit < 100
+  readonly property bool configDirty: root.powerConfigLoaded
+    && (JSON.stringify(root.editConfig) !== JSON.stringify(root.powerConfig)
+      || (root.batteryLimitSupported && root.pendingLimitInitialized
+        && root.pendingBatteryLimit !== root.hardwareBatteryLimit))
+  readonly property var actionOptions: [
+    { value: "ignore", label: strings.t("advanced.action.ignore") },
+    { value: "suspend", label: strings.t("advanced.action.suspend") },
+    { value: "hybrid-sleep", label: strings.t("advanced.action.hybridSleep") },
+    { value: "hibernate", label: strings.t("advanced.action.hibernate") },
+    { value: "suspend-then-hibernate", label: strings.t("advanced.action.suspendThenHibernate") },
+    { value: "poweroff", label: strings.t("advanced.action.poweroff") }
+  ]
   readonly property string overviewPercentText: root.batteryPercentText !== ""
     ? root.batteryPercentText
     : String(root.batteryInfo.percentage || "")
@@ -236,6 +250,9 @@ BarWidget {
     if (url.indexOf("file://") === 0) url = url.substring(7)
     try { return decodeURIComponent(url) } catch (e) { return url }
   }
+  readonly property string powerConfigPath: (Quickshell.env("HOME") || "") + "/.config/onlyvishesh.power-manager.json"
+  readonly property string powerApplyHelper: "/usr/local/libexec/omarchy-power-manager/power-manager-apply"
+  readonly property string powerLimitHelper: "/usr/local/libexec/omarchy-power-manager/power-manager-limit"
 
   Commons.Translations {
     id: strings
@@ -340,7 +357,139 @@ BarWidget {
 
   function applyStats(raw) {
     var next = root.parseTabbed(raw)
-    if (Object.keys(next).length > 0) root.statsInfo = next
+    if (Object.keys(next).length > 0) {
+      root.statsInfo = next
+      if (!root.pendingLimitInitialized && String(next.battery_limit_supported || "") === "1" && next.battery_limit !== undefined) {
+        root.pendingBatteryLimit = root.clampBatteryLimit(Number(next.battery_limit))
+        root.pendingLimitInitialized = true
+      }
+    }
+  }
+
+  function defaultPowerConfig() {
+    return {
+      version: 1,
+      enabled: true,
+      batteryThreshold: 30,
+      profiles: { ac: "balanced", batteryHigh: "power-saver", batteryLow: "power-saver" },
+      brightness: { auto: false, ac: 80, batteryHigh: 50, batteryLow: 30 },
+      idle: {
+        ac: { sleepAfterMinutes: 30, afterSleep: "suspend", hibernateAfterMinutes: 60 },
+        batteryHigh: { sleepAfterMinutes: 15, afterSleep: "suspend", hibernateAfterMinutes: 30 },
+        batteryLow: { sleepAfterMinutes: 5, afterSleep: "suspend", hibernateAfterMinutes: 15 }
+      },
+      lid: {
+        ignoreLidClose: false,
+        ac: { action: "suspend" },
+        batteryHigh: { action: "suspend" },
+        batteryLow: { action: "suspend" }
+      },
+      appearance: { showPercentage: true },
+      notifications: { profileChanges: true, thresholdCrossing: true, hibernationWarning: true }
+    }
+  }
+
+  function mergePowerConfig(target, source) {
+    var result = {}
+    var key
+    for (key in target) {
+      if (!source || !source.hasOwnProperty(key)) result[key] = target[key]
+      else if (target[key] && typeof target[key] === "object" && !Array.isArray(target[key])
+          && source[key] && typeof source[key] === "object" && !Array.isArray(source[key]))
+        result[key] = root.mergePowerConfig(target[key], source[key])
+      else result[key] = source[key]
+    }
+    if (source) for (key in source) if (!target.hasOwnProperty(key)) result[key] = source[key]
+    return result
+  }
+
+  function cloneConfig(value) {
+    return JSON.parse(JSON.stringify(value || {}))
+  }
+
+  function readPowerConfig(raw) {
+    var parsed = {}
+    try { parsed = JSON.parse(String(raw || "{}")) } catch (e) { parsed = {} }
+    var merged = root.mergePowerConfig(root.defaultPowerConfig(), parsed)
+    root.powerConfig = merged
+    root.editConfig = root.cloneConfig(merged)
+    root.powerConfigLoaded = true
+    root.applyAutoProfile(false)
+  }
+
+  function refreshPowerConfig() {
+    if (!configReadProc.running) configReadProc.running = true
+  }
+
+  function getEdit(path, fallback) {
+    var parts = String(path || "").split(".")
+    var value = root.editConfig
+    for (var i = 0; i < parts.length; i++) {
+      if (!value || value[parts[i]] === undefined) return fallback
+      value = value[parts[i]]
+    }
+    return value
+  }
+
+  function setEdit(path, value) {
+    if (!root.powerConfigLoaded) return
+    var next = root.cloneConfig(root.editConfig)
+    var parts = String(path || "").split(".")
+    var target = next
+    for (var i = 0; i < parts.length - 1; i++) {
+      if (!target[parts[i]] || typeof target[parts[i]] !== "object") target[parts[i]] = {}
+      target = target[parts[i]]
+    }
+    target[parts[parts.length - 1]] = value
+    root.editConfig = next
+  }
+
+  function clampBatteryLimit(value) {
+    var limit = Number(value)
+    if (!isFinite(limit)) return 100
+    return Math.max(50, Math.min(100, Math.round(limit)))
+  }
+
+  function setPendingBatteryLimit(value) {
+    root.pendingBatteryLimit = root.clampBatteryLimit(value)
+    root.pendingLimitInitialized = true
+  }
+
+  function toggleBatteryProtection() {
+    if (!root.batteryLimitSupported) return
+    root.setPendingBatteryLimit(root.batteryProtectionChecked ? 100 : 80)
+  }
+
+  function applyConfig() {
+    if (!root.powerConfigLoaded || root.configBusy) return
+    root.configError = false
+    root.configBusy = true
+    root.pendingConfigWrite = Qt.btoa(JSON.stringify(root.editConfig, null, 2))
+    configWriteProc.running = true
+  }
+
+  function autoState() {
+    if (!UPower.onBattery) return "ac"
+    var threshold = Number(root.powerConfig.batteryThreshold || 30)
+    return root.batteryFraction * 100 <= threshold ? "batteryLow" : "batteryHigh"
+  }
+
+  function autoProfileForState(state) {
+    var profiles = root.powerConfig.profiles || {}
+    var profile = String(profiles[state] || "")
+    return ["power-saver", "balanced", "performance"].indexOf(profile) !== -1 ? profile : ""
+  }
+
+  function applyAutoProfile(force) {
+    if (root.previewMode) return
+    if (!root.powerConfigLoaded || !root.powerConfig.enabled) return
+    var profile = root.autoProfileForState(root.autoState())
+    if (profile === "" || root.autoProfileBusy || root.switching) return
+    if (!force && profile === root.activeProfile) return
+    root.autoProfileBusy = true
+    autoProfileProc.profile = profile
+    autoProfileProc.command = ["tlpctl", "set", profile]
+    autoProfileProc.running = true
   }
 
   function formatTemperature(milliC) {
@@ -483,14 +632,6 @@ BarWidget {
     boostActionProc.running = true
   }
 
-  function toggleBatteryLimit() {
-    if (!root.batteryLimitSupported || root.limitBusy) return
-    root.limitFailed = false
-    root.limitBusy = true
-    limitActionProc.command = ["omarchy-battery-limit", root.batteryLimitOn ? "off" : "on"]
-    limitActionProc.running = true
-  }
-
   function syncFromService() {
     var name = root.profileName(PowerProfiles.profile)
     if (name !== "") root.activeProfile = name
@@ -551,6 +692,7 @@ BarWidget {
     root.switchFailed = false
     root.refreshProfile()
     root.refreshStats()
+    if (tab === "advanced") root.refreshPowerConfig()
   }
 
   function open() {
@@ -637,7 +779,11 @@ BarWidget {
     root.syncFromService()
     root.refreshProfile()
     root.refreshStats()
+    root.refreshPowerConfig()
   }
+
+  onPluggedInChanged: root.applyAutoProfile(false)
+  onBatteryFractionChanged: root.applyAutoProfile(false)
 
   Connections {
     target: PowerProfiles
@@ -753,7 +899,8 @@ BarWidget {
     function gpuBalanced(): void { root.setGpuMode("balanced") }
     function gpuPerformance(): void { root.setGpuMode("performance") }
     function toggleBoost(): void { root.toggleBoost() }
-    function toggleChargeLimit(): void { root.toggleBatteryLimit() }
+    function toggleBatteryProtection(): void { root.toggleBatteryProtection() }
+    function toggleChargeLimit(): void { root.toggleBatteryProtection() }
   }
 
   Process {
@@ -808,7 +955,7 @@ BarWidget {
     interval: root.sensorInterval * 1000
     repeat: true
     triggeredOnStart: true
-    running: root.opened && (root.currentTab === "overview" || root.currentTab === "advanced")
+    running: root.opened && root.currentTab === "overview"
     onTriggered: root.refreshBatteryInfo()
   }
 
@@ -887,11 +1034,71 @@ BarWidget {
   }
 
   Process {
-    id: limitActionProc
+    id: configReadProc
+    command: ["bash", "-c", "cat \"$HOME/.config/onlyvishesh.power-manager.json\" 2>/dev/null || echo '{}'"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.readPowerConfig(text)
+    }
+  }
+
+  Process {
+    id: configWriteProc
+    command: ["sh", "-c", "echo \"$1\" | base64 -d > \"$HOME/.config/onlyvishesh.power-manager.json\"", "sh", root.pendingConfigWrite]
     onExited: function(exitCode) {
-      root.limitBusy = false
-      if (exitCode !== 0) root.limitFailed = true
-      root.refreshBatteryInfo()
+      if (exitCode !== 0) {
+        root.configBusy = false
+        root.configError = true
+        return
+      }
+      root.powerConfig = root.cloneConfig(root.editConfig)
+      applyProc.running = true
+    }
+  }
+
+  Process {
+    id: applyProc
+    command: ["pkexec", root.powerApplyHelper]
+    onExited: function(exitCode) {
+      if (exitCode !== 0) {
+        root.configBusy = false
+        root.configError = true
+        return
+      }
+      root.applyAutoProfile(true)
+      var batteryPath = String(root.statsInfo.battery_path || "")
+      if (root.batteryLimitSupported && root.pendingLimitInitialized
+          && root.pendingBatteryLimit !== root.hardwareBatteryLimit
+          && batteryPath !== "") {
+        limitProc.command = ["pkexec", root.powerLimitHelper,
+          String(root.pendingBatteryLimit), batteryPath, "/etc/tmpfiles.d/battery-limiter.conf"]
+        limitProc.running = true
+      } else {
+        root.configBusy = false
+      }
+      root.refreshStats()
+    }
+  }
+
+  Process {
+    id: limitProc
+    onExited: function(exitCode) {
+      root.configBusy = false
+      if (exitCode !== 0) root.configError = true
+      root.refreshStats()
+    }
+  }
+
+  Process {
+    id: autoProfileProc
+    property string profile: ""
+    onExited: function(exitCode) {
+      root.autoProfileBusy = false
+      if (exitCode === 0 && autoProfileProc.profile !== "") {
+        root.activeProfile = autoProfileProc.profile
+        root.available = true
+      }
+      autoProfileProc.profile = ""
     }
   }
 
@@ -904,9 +1111,20 @@ BarWidget {
     contentWidth: card.fittedContentWidth(Style.space(420))
     contentHeight: card.fittedContentHeight(contentColumn.implicitHeight)
 
+    Flickable {
+      id: contentFlick
+      anchors.fill: parent
+      contentWidth: width
+      contentHeight: contentColumn.implicitHeight
+      clip: true
+      boundsBehavior: Flickable.StopAtBounds
+      flickableDirection: Flickable.VerticalFlick
+      interactive: contentHeight > height
+      QQC.ScrollBar.vertical: QQC.ScrollBar { policy: QQC.ScrollBar.AsNeeded }
+
     Column {
       id: contentColumn
-      width: parent.width
+      width: contentFlick.width
       spacing: Style.space(10)
 
       ButtonGroup {
@@ -1339,11 +1557,27 @@ BarWidget {
         }
       }
 
-      // ---------- Advanced: battery protection and platform summary ----------
+      // ---------- Advanced: the Omarchy Power Manager settings, 1:1 ----------
       Column {
         width: parent.width
         spacing: Style.space(10)
         visible: root.currentTab === "advanced"
+
+        Toggle {
+          width: parent.width
+          label: strings.t("advanced.autoManagement")
+          description: strings.t("advanced.autoManagementHint")
+          checked: root.getEdit("enabled", true) === true
+          enabled: root.powerConfigLoaded && !root.configBusy
+          opacity: enabled ? 1 : 0.55
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onClicked: root.setEdit("enabled", !(root.getEdit("enabled", true) === true))
+        }
+
+        PanelSeparator {
+          foreground: root.foreground
+        }
 
         PanelSectionHeader {
           text: strings.t("advanced.batteryTitle")
@@ -1351,35 +1585,25 @@ BarWidget {
           fontFamily: root.fontFamily
         }
 
-        Toggle {
-          width: parent.width
-          label: strings.t("advanced.chargeLimit")
-          description: strings.t("advanced.chargeLimitHint")
-          checked: root.batteryLimitOn
-          enabled: root.batteryLimitSupported && !root.limitBusy
-          opacity: enabled ? 1 : 0.55
+        ConfigToggle {
+          label: strings.t("advanced.preventDegradation")
+          checked: root.batteryProtectionChecked
+          usable: root.batteryLimitSupported && root.powerConfigLoaded && !root.configBusy
           foreground: root.foreground
           fontFamily: root.fontFamily
-          onClicked: root.toggleBatteryLimit()
+          onToggled: root.toggleBatteryProtection()
         }
 
-        StatRow {
-          visible: root.batteryLimitSupported
-          label: strings.t("advanced.threshold")
-          value: root.batteryLimitThreshold
+        ConfigNumber {
+          visible: root.batteryProtectionChecked
+          label: strings.t("advanced.chargeCutoff")
+          value: root.pendingBatteryLimit
+          from: 50
+          to: 100
+          usable: root.batteryLimitSupported && root.powerConfigLoaded && !root.configBusy
           foreground: root.foreground
           fontFamily: root.fontFamily
-        }
-
-        Text {
-          width: parent.width
-          visible: root.limitFailed
-          textFormat: Text.PlainText
-          text: strings.t("advanced.limitFailed")
-          color: Commons.Color.urgent
-          font.family: root.fontFamily
-          font.pixelSize: Style.font.caption
-          wrapMode: Text.WordWrap
+          onModified: function(value) { root.setPendingBatteryLimit(value) }
         }
 
         Text {
@@ -1398,29 +1622,187 @@ BarWidget {
         }
 
         PanelSectionHeader {
-          text: strings.t("advanced.platformTitle")
+          text: strings.t("advanced.idleAC")
           foreground: root.foreground
           fontFamily: root.fontFamily
+        }
+        ConfigNumber {
+          label: strings.t("advanced.minutesBeforeSleep")
+          value: Number(root.getEdit("idle.ac.sleepAfterMinutes", 30))
+          from: 0
+          to: 600
+          usable: root.powerConfigLoaded && !root.configBusy
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onModified: function(value) { root.setEdit("idle.ac.sleepAfterMinutes", value) }
+        }
+        ConfigAction {
+          label: strings.t("advanced.actionOnIdle")
+          value: String(root.getEdit("idle.ac.afterSleep", "suspend"))
+          options: root.actionOptions
+          usable: root.powerConfigLoaded && !root.configBusy
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onChanged: function(value) { root.setEdit("idle.ac.afterSleep", value) }
+        }
+        ConfigNumber {
+          label: strings.t("advanced.hibernateAfter")
+          value: Number(root.getEdit("idle.ac.hibernateAfterMinutes", 60))
+          from: 0
+          to: 600
+          usable: root.powerConfigLoaded && !root.configBusy
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onModified: function(value) { root.setEdit("idle.ac.hibernateAfterMinutes", value) }
         }
 
-        StatRow {
-          label: strings.t("advanced.platformProfile")
-          value: root.gpuMode !== "" ? root.gpuModeLabel(root.gpuMode) : "—"
+        PanelSeparator {
+          foreground: root.foreground
+        }
+
+        PanelSectionHeader {
+          text: strings.t("advanced.idleBatteryHigh")
           foreground: root.foreground
           fontFamily: root.fontFamily
         }
-        StatRow {
-          label: strings.t("advanced.platformChoices")
-          value: root.gpuModeChoices !== "" ? root.gpuModeChoices : "—"
+        ConfigNumber {
+          label: strings.t("advanced.minutesBeforeSleep")
+          value: Number(root.getEdit("idle.batteryHigh.sleepAfterMinutes", 15))
+          from: 0
+          to: 600
+          usable: root.powerConfigLoaded && !root.configBusy
           foreground: root.foreground
           fontFamily: root.fontFamily
+          onModified: function(value) { root.setEdit("idle.batteryHigh.sleepAfterMinutes", value) }
+        }
+        ConfigAction {
+          label: strings.t("advanced.actionOnIdle")
+          value: String(root.getEdit("idle.batteryHigh.afterSleep", "suspend"))
+          options: root.actionOptions
+          usable: root.powerConfigLoaded && !root.configBusy
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onChanged: function(value) { root.setEdit("idle.batteryHigh.afterSleep", value) }
+        }
+        ConfigNumber {
+          label: strings.t("advanced.hibernateAfter")
+          value: Number(root.getEdit("idle.batteryHigh.hibernateAfterMinutes", 30))
+          from: 0
+          to: 600
+          usable: root.powerConfigLoaded && !root.configBusy
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onModified: function(value) { root.setEdit("idle.batteryHigh.hibernateAfterMinutes", value) }
+        }
+
+        PanelSeparator {
+          foreground: root.foreground
+        }
+
+        PanelSectionHeader {
+          text: strings.t("advanced.idleBatteryLow")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        ConfigNumber {
+          label: strings.t("advanced.minutesBeforeSleep")
+          value: Number(root.getEdit("idle.batteryLow.sleepAfterMinutes", 5))
+          from: 0
+          to: 600
+          usable: root.powerConfigLoaded && !root.configBusy
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onModified: function(value) { root.setEdit("idle.batteryLow.sleepAfterMinutes", value) }
+        }
+        ConfigAction {
+          label: strings.t("advanced.actionOnIdle")
+          value: String(root.getEdit("idle.batteryLow.afterSleep", "suspend"))
+          options: root.actionOptions
+          usable: root.powerConfigLoaded && !root.configBusy
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onChanged: function(value) { root.setEdit("idle.batteryLow.afterSleep", value) }
+        }
+        ConfigNumber {
+          label: strings.t("advanced.hibernateAfter")
+          value: Number(root.getEdit("idle.batteryLow.hibernateAfterMinutes", 15))
+          from: 0
+          to: 600
+          usable: root.powerConfigLoaded && !root.configBusy
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onModified: function(value) { root.setEdit("idle.batteryLow.hibernateAfterMinutes", value) }
+        }
+
+        PanelSeparator {
+          foreground: root.foreground
+        }
+
+        PanelSectionHeader {
+          text: strings.t("advanced.lidTitle")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        ConfigToggle {
+          label: strings.t("advanced.ignoreLid")
+          checked: root.getEdit("lid.ignoreLidClose", false) === true
+          usable: root.powerConfigLoaded && !root.configBusy
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onToggled: root.setEdit("lid.ignoreLidClose", !(root.getEdit("lid.ignoreLidClose", false) === true))
+        }
+        ConfigAction {
+          label: strings.t("advanced.lidAC")
+          value: String(root.getEdit("lid.ac.action", "suspend"))
+          options: root.actionOptions
+          usable: root.powerConfigLoaded && !root.configBusy
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onChanged: function(value) { root.setEdit("lid.ac.action", value) }
+        }
+        ConfigAction {
+          label: strings.t("advanced.lidBatteryHigh")
+          value: String(root.getEdit("lid.batteryHigh.action", "suspend"))
+          options: root.actionOptions
+          usable: root.powerConfigLoaded && !root.configBusy
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onChanged: function(value) { root.setEdit("lid.batteryHigh.action", value) }
+        }
+        ConfigAction {
+          label: strings.t("advanced.lidBatteryLow")
+          value: String(root.getEdit("lid.batteryLow.action", "suspend"))
+          options: root.actionOptions
+          usable: root.powerConfigLoaded && !root.configBusy
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onChanged: function(value) { root.setEdit("lid.batteryLow.action", value) }
+        }
+
+        PanelSeparator {
+          foreground: root.foreground
+        }
+
+        Button {
+          width: parent.width
+          text: root.configBusy
+            ? strings.t("advanced.applying")
+            : strings.t("advanced.applyAll")
+          fontSize: Style.font.body
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          bordered: true
+          active: root.configDirty
+          enabled: root.powerConfigLoaded && !root.configBusy
+          onClicked: root.applyConfig()
         }
 
         Text {
           width: parent.width
+          visible: root.configError
           textFormat: Text.PlainText
-          text: strings.t("advanced.platformHint")
-          color: Qt.darker(root.foreground, 1.4)
+          text: strings.t("advanced.applyFailed")
+          color: Commons.Color.urgent
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
           wrapMode: Text.WordWrap
@@ -1698,6 +2080,7 @@ BarWidget {
         }
       }
     }
+    }
   }
 
   component ProfileChoice: BorderSurface {
@@ -1798,6 +2181,146 @@ BarWidget {
       onWheel: function(wheel) {
         if (wheel.angleDelta.y !== 0) root.cycleStep(wheel.angleDelta.y > 0 ? 1 : -1)
       }
+    }
+  }
+
+  component ConfigToggle: Item {
+    id: configToggle
+
+    property string label: ""
+    property bool checked: false
+    property bool usable: true
+    property color foreground: Commons.Color.popups.text
+    property string fontFamily: Style.font.family
+    signal toggled()
+
+    width: parent ? parent.width : 0
+    implicitHeight: Style.space(32)
+    enabled: usable
+    opacity: usable ? 1 : 0.55
+
+    Text {
+      anchors.left: parent.left
+      anchors.right: switchItem.left
+      anchors.rightMargin: Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: configToggle.label
+      color: configToggle.foreground
+      font.family: configToggle.fontFamily
+      font.pixelSize: Style.font.body
+      elide: Text.ElideRight
+    }
+
+    ToggleSwitch {
+      id: switchItem
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      checked: configToggle.checked
+      interactive: false
+      foreground: configToggle.foreground
+      accent: Commons.Color.accent
+    }
+
+    MouseArea {
+      anchors.fill: parent
+      enabled: configToggle.usable
+      hoverEnabled: true
+      cursorShape: Qt.PointingHandCursor
+      onClicked: configToggle.toggled()
+    }
+  }
+
+  component ConfigNumber: Item {
+    id: configNumber
+
+    property string label: ""
+    property int value: 0
+    property int from: 0
+    property int to: 600
+    property int stepSize: 1
+    property bool usable: true
+    property color foreground: Commons.Color.popups.text
+    property string fontFamily: Style.font.family
+    signal modified(int value)
+
+    width: parent ? parent.width : 0
+    implicitHeight: Style.space(38)
+    enabled: usable
+    opacity: usable ? 1 : 0.55
+
+    Text {
+      anchors.left: parent.left
+      anchors.right: numberField.left
+      anchors.rightMargin: Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: configNumber.label
+      color: configNumber.foreground
+      font.family: configNumber.fontFamily
+      font.pixelSize: Style.font.body
+      elide: Text.ElideRight
+    }
+
+    NumberField {
+      id: numberField
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      label: ""
+      fieldWidth: Style.space(84)
+      fontSize: Style.font.bodySmall
+      value: configNumber.value
+      from: configNumber.from
+      to: configNumber.to
+      stepSize: configNumber.stepSize
+      foreground: configNumber.foreground
+      fontFamily: configNumber.fontFamily
+      onModified: function(value) { configNumber.modified(value) }
+    }
+  }
+
+  component ConfigAction: Item {
+    id: configAction
+
+    property string label: ""
+    property string value: ""
+    property var options: []
+    property bool usable: true
+    property color foreground: Commons.Color.popups.text
+    property string fontFamily: Style.font.family
+    signal changed(string value)
+
+    width: parent ? parent.width : 0
+    implicitHeight: Style.space(38)
+    enabled: usable
+    opacity: usable ? 1 : 0.55
+
+    Text {
+      anchors.left: parent.left
+      anchors.right: actionDropdown.left
+      anchors.rightMargin: Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+      textFormat: Text.PlainText
+      text: configAction.label
+      color: configAction.foreground
+      font.family: configAction.fontFamily
+      font.pixelSize: Style.font.body
+      elide: Text.ElideRight
+    }
+
+    Dropdown {
+      id: actionDropdown
+      anchors.right: parent.right
+      anchors.verticalCenter: parent.verticalCenter
+      width: Style.space(184)
+      showLabel: false
+      rowHeight: Style.space(30)
+      popupRowHeight: Style.space(28)
+      options: configAction.options
+      value: configAction.value
+      foreground: configAction.foreground
+      fontFamily: configAction.fontFamily
+      onChanged: function(value) { configAction.changed(value) }
     }
   }
 

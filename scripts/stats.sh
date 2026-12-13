@@ -41,6 +41,19 @@ done
 [ -z "$cpu_temp" ] && cpu_temp=$acpi_temp
 [ -n "$cpu_temp" ] && printf 'cpu_temp_mc\t%s\n' "$cpu_temp"
 
+# Battery charge-limit interface, for the Advanced tab.
+for battery in /sys/class/power_supply/BAT*; do
+  [ -d "$battery" ] || continue
+  printf 'battery_path\t%s\n' "$battery"
+  if [ -r "$battery/charge_control_end_threshold" ]; then
+    printf 'battery_limit_supported\t1\n'
+    printf 'battery_limit\t%s\n' "$(cat "$battery/charge_control_end_threshold" 2>/dev/null)"
+  else
+    printf 'battery_limit_supported\t0\n'
+  fi
+  break
+done
+
 # CPU boost: intel_pstate inverts the flag; cpufreq/boost (AMD) does not.
 if [ -r /sys/devices/system/cpu/intel_pstate/no_turbo ]; then
   printf 'boost_backend\tintel\n'

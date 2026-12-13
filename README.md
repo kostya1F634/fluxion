@@ -16,8 +16,8 @@ immediately over D-Bus.
 - **GPU** — the AMD platform profile switch (quiet, balanced, performance) and
   the GPU temperature and frequency.
 - **CPU** — the Turbo Boost switch and the CPU temperature and mean frequency.
-- **Advanced** — the battery charge limit with its threshold, and a read-only
-  platform profile summary.
+- **Advanced** — automatic management, battery protection with a charge cut-off,
+  sleep after inactivity for AC / Battery High / Battery Low, and lid actions.
 - **Diag.** — hibernation readiness (S4 state, swap, resume argument, initramfs
   hook, hibernate service) and the TLP/GPU/CPU system summary.
 - **Settings** — the two optional bar labels.
@@ -48,9 +48,30 @@ icon stays in place and the tooltip says TLP is unavailable.
 
 ### Battery protection (Advanced)
 
-The Advanced tab toggles the hardware charge limit through
-`omarchy-battery-limit` and shows the configured threshold. The switch is
-disabled when the battery does not support a charge limit.
+The Advanced tab toggles the hardware charge limit and sets its cut-off
+percentage. **Apply All Settings** writes the shared Power Manager config and
+runs its privileged helper, which prompts for authentication; the helper applies
+the cut-off and persists it with a tmpfiles rule. The switch is disabled when
+the battery does not support a charge limit.
+
+### Automatic management
+
+Advanced mirrors Omarchy Power Manager's Advanced tab and shares its config
+(`~/.config/onlyvishesh.power-manager.json`) and installed backend
+(`/usr/local/libexec/omarchy-power-manager/`). **Enable automatic management**
+means: after Apply, the system follows the AC / Battery High / Battery Low state.
+
+- On AC, it uses `profiles.ac`; on battery it uses `profiles.batteryHigh` above
+  `batteryThreshold` and `profiles.batteryLow` at or below it. In this plugin the
+  chosen profile is applied to TLP through `tlpctl`.
+- It also applies the configured brightness (when auto brightness is enabled),
+  writes the logind idle and lid actions, and sets the sleep/hibernate delay.
+- The bundled udev rule reacts to power-supply changes; the shell reacts to
+  UPower state changes. With management off, the current profile and existing
+  system rules are left alone.
+
+The advanced controls need the Power Manager backend; if it is removed, Apply
+reports an error until the helper is restored.
 
 ### Diag.
 
@@ -108,7 +129,9 @@ omarchy bar set kostya.tlp-power showWatts true
 - TLP 1.11 or newer with `tlp-pd` running for the profile row.
 - `asusctl` with an AMD/ASUS platform profile for the GPU modes.
 - UPower for the battery readings (installed with Omarchy).
-- `pkexec` for changing CPU Turbo Boost.
+- The Omarchy Power Manager backend (`/usr/local/libexec/omarchy-power-manager`)
+  for the full Advanced tab and its automatic idle/lid management.
+- `pkexec` for changing CPU Turbo Boost, applying Advanced, and the battery limit.
 - No extra packages.
 
 ## Usage
