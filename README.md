@@ -220,7 +220,8 @@ sudo ~/.config/omarchy/plugins/kostya.tlp-power/backend/install.sh
 
 Rerun this command after updating the plugin's backend files, so
 `/usr/local/libexec/kostya-tlp-power/` matches the widget (including the GPU and
-Turbo ownership mode).
+Turbo ownership mode). If the widget backend is off, the installer only
+refreshes the helpers and leaves the udev/logind hooks off.
 
 Then enable the widget:
 

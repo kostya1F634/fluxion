@@ -65,8 +65,20 @@ for battery in /sys/class/power_supply/BAT*; do
 done
 
 # Install our udev rule and apply the current state. apply also decides whether
-# TLP or the widget owns the platform profile and CPU boost.
-"$LIBEXEC/apply" "$config" >/dev/null
+# TLP or the widget owns the platform profile and CPU boost. Respect the
+# widget's backend toggle: refreshing the helpers must not re-enable hooks the
+# user has turned off.
+shell_json="$home/.config/omarchy/shell.json"
+backend_enabled=true
+if [ -f "$shell_json" ]; then
+  value=$(jq -r '[.. | objects | select(.id? == "kostya.tlp-power") | .backendEnabled] | first' "$shell_json" 2>/dev/null || true)
+  [ "$value" = "false" ] && backend_enabled=false
+fi
+if [ "$backend_enabled" = true ]; then
+  "$LIBEXEC/apply" "$config" >/dev/null
+else
+  echo "Widget backend is disabled; helpers refreshed without enabling the hooks."
+fi
 command -v udevadm >/dev/null 2>&1 && udevadm control --reload-rules 2>/dev/null || true
 systemctl kill -s HUP systemd-logind >/dev/null 2>&1 || true
 
