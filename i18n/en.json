@@ -36,6 +36,8 @@
   "tlp.settings.percentageHint": "Show the charge left beside the TLP icon.",
   "tlp.settings.watts": "Power draw",
   "tlp.settings.wattsHint": "Show the current battery flow in watts beside the TLP icon.",
+  "tlp.settings.interval": "Refresh interval",
+  "tlp.settings.intervalHint": "How often battery and CPU/GPU readings refresh. 0.1 s is very frequent.",
   "tlp.settings.monitorHint": "Both readings also appear in the Overview tab.",
   "gpu.modeTitle": "GPU mode",
   "gpu.quiet": "Quiet",

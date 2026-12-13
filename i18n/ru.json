@@ -36,6 +36,8 @@
   "tlp.settings.percentageHint": "Показывать оставшийся заряд рядом с иконкой TLP.",
   "tlp.settings.watts": "Потребление",
   "tlp.settings.wattsHint": "Показывать текущий поток энергии в ваттах рядом с иконкой TLP.",
+  "tlp.settings.interval": "Интервал обновления",
+  "tlp.settings.intervalHint": "Как часто обновлять показания батареи и датчиков CPU/GPU. 0,1 с — очень часто.",
   "tlp.settings.monitorHint": "Оба значения также показаны на вкладке «Обзор».",
   "gpu.modeTitle": "Режим GPU",
   "gpu.quiet": "Тихий",

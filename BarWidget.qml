@@ -49,10 +49,13 @@ BarWidget {
   // every write carries both booleans.
   property var displayOptions: ({
     showPercentage: setting("showPercentage", false) === true,
-    showWatts: setting("showWatts", false) === true
+    showWatts: setting("showWatts", false) === true,
+    sensorInterval: root.normalizeSensorInterval(setting("sensorInterval", 2))
   })
   readonly property bool showPercentage: root.displayOptions.showPercentage === true
   readonly property bool showWatts: root.displayOptions.showWatts === true
+  readonly property real sensorInterval: root.normalizeSensorInterval(root.displayOptions.sensorInterval)
+  readonly property var sensorIntervalValues: [0.1, 0.2, 0.5, 1, 2, 5, 10]
 
   readonly property string shownProfile: activeProfile !== "" ? activeProfile : "balanced"
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
@@ -405,27 +408,50 @@ BarWidget {
     if (name !== "") root.activeProfile = name
   }
 
-  // Persist a display option in shell.json and apply it here at once, as the
-  // clock's format switch does. Both booleans go into every write so a second
-  // toggle moments later cannot drop the first one.
-  function toggleSetting(name) {
-    if (name !== "showPercentage" && name !== "showWatts") return
-    var next = {
-      showPercentage: root.displayOptions.showPercentage === true,
-      showWatts: root.displayOptions.showWatts === true
-    }
-    next[name] = !next[name]
-    root.displayOptions = next
+  function normalizeSensorInterval(value) {
+    var choices = [0.1, 0.2, 0.5, 1, 2, 5, 10]
+    var seconds = Number(value)
+    for (var i = 0; i < choices.length; i++)
+      if (Math.abs(seconds - choices[i]) < 0.001) return choices[i]
+    return 2
+  }
 
+  function persistSettings(next) {
     var entry = { id: root.moduleName }
     for (var key in root.settings) {
       if (key !== "id") entry[key] = root.settings[key]
     }
     entry.showPercentage = next.showPercentage
     entry.showWatts = next.showWatts
+    entry.sensorInterval = next.sensorInterval
     root.settings = entry
     if (root.bar && root.bar.shell && typeof root.bar.shell.updateEntryInline === "function")
       root.bar.shell.updateEntryInline(root.moduleName, entry)
+  }
+
+  // Persist a display option in shell.json and apply it here at once, as the
+  // clock's format switch does. All values go into every write so a second
+  // change moments later cannot drop the first one.
+  function toggleSetting(name) {
+    if (name !== "showPercentage" && name !== "showWatts") return
+    var next = {
+      showPercentage: root.showPercentage,
+      showWatts: root.showWatts,
+      sensorInterval: root.sensorInterval
+    }
+    next[name] = !next[name]
+    root.displayOptions = next
+    root.persistSettings(next)
+  }
+
+  function setSensorInterval(value) {
+    var next = {
+      showPercentage: root.showPercentage,
+      showWatts: root.showWatts,
+      sensorInterval: root.normalizeSensorInterval(value)
+    }
+    root.displayOptions = next
+    root.persistSettings(next)
   }
 
   function openTab(tab) {
@@ -653,6 +679,7 @@ BarWidget {
     function showSettings(): void { root.openTab("settings") }
     function togglePercentage(): void { root.toggleSetting("showPercentage") }
     function toggleWatts(): void { root.toggleSetting("showWatts") }
+    function sensorInterval(seconds: string): void { root.setSensorInterval(seconds) }
     function gpuQuiet(): void { root.setGpuMode("quiet") }
     function gpuBalanced(): void { root.setGpuMode("balanced") }
     function gpuPerformance(): void { root.setGpuMode("performance") }
@@ -709,7 +736,7 @@ BarWidget {
   // a closed popup leave it idle.
   Timer {
     id: batteryTimer
-    interval: 2000
+    interval: root.sensorInterval * 1000
     repeat: true
     triggeredOnStart: true
     running: root.opened && (root.currentTab === "overview" || root.currentTab === "advanced")
@@ -729,7 +756,7 @@ BarWidget {
   // while the label is shown or the popup is open.
   Timer {
     id: batteryRateTimer
-    interval: 5000
+    interval: root.sensorInterval * 1000
     repeat: true
     triggeredOnStart: true
     running: root.showWatts || root.opened
@@ -749,7 +776,7 @@ BarWidget {
   // popup is open; the capability check is the one startup call above.
   Timer {
     id: statsTimer
-    interval: 2000
+    interval: root.sensorInterval * 1000
     repeat: true
     triggeredOnStart: true
     running: root.opened
@@ -1470,6 +1497,46 @@ BarWidget {
           foreground: root.foreground
           fontFamily: root.fontFamily
           onClicked: root.toggleSetting("showWatts")
+        }
+
+        PanelSectionHeader {
+          text: strings.t("tlp.settings.interval")
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+
+        Row {
+          id: intervalRow
+          width: parent.width
+          spacing: Style.space(3)
+
+          Repeater {
+            model: root.sensorIntervalValues
+
+            Button {
+              required property var modelData
+              width: (intervalRow.width - intervalRow.spacing * (root.sensorIntervalValues.length - 1)) / root.sensorIntervalValues.length
+              text: Commons.I18n.formatNumber(Number(modelData), Number(modelData) < 1 ? 1 : 0) + "s"
+              fontSize: Style.font.bodySmall
+              horizontalPadding: Style.space(3)
+              verticalPadding: Style.space(4)
+              bordered: true
+              active: Math.abs(root.sensorInterval - Number(modelData)) < 0.001
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              onClicked: root.setSensorInterval(Number(modelData))
+            }
+          }
+        }
+
+        Text {
+          width: parent.width
+          textFormat: Text.PlainText
+          text: strings.t("tlp.settings.intervalHint")
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
         }
 
         Text {

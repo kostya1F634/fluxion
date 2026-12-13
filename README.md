@@ -76,6 +76,11 @@ instantaneous sysfs rate while it is shown, with UPower as its fallback, so it
 does not trail a charge by a minute. In a vertical bar the icon stays compact
 and the labels are hidden.
 
+The Settings tab also sets the refresh interval for the battery and CPU/GPU
+readings: **0.1, 0.2, 0.5, 1, 2, 5, or 10 seconds**, 2 s by default. Shorter
+intervals are more responsive and read the hardware more often; 0.1 s is very
+frequent. The setting is stored as `sensorInterval` in shell.json.
+
 ## Colour
 
 The bar icon, the battery heading, the charge bar, and the charge and power
@@ -106,7 +111,7 @@ omarchy bar set kostya.tlp-power showWatts true
 - **Left click** — open the popup.
 - **Right click** — switch to the next TLP profile.
 - **Scroll** — step through the TLP profiles.
-- **IPC** — `omarchy-shell kostya.tlp-power toggle|cycle|refresh|showOverview|showGpu|showCpu|showAdvanced|showDiag|showSettings|gpuQuiet|gpuBalanced|gpuPerformance|toggleBoost|toggleChargeLimit|togglePercentage|toggleWatts`.
+- **IPC** — `omarchy-shell kostya.tlp-power toggle|cycle|refresh|showOverview|showGpu|showCpu|showAdvanced|showDiag|showSettings|gpuQuiet|gpuBalanced|gpuPerformance|toggleBoost|toggleChargeLimit|togglePercentage|toggleWatts|sensorInterval <seconds>`.
 
 The active TLP profile is TLP's own, chosen by `tlp-pd`; the widget keeps no
 separate profile setting. The GPU mode is the platform profile, so it follows
