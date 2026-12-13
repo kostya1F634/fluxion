@@ -98,7 +98,9 @@ the backend and udev/logind files left by that plugin.
 The Diag. tab checks the pieces hibernation needs and shows whether the system
 is ready: S4 in `/sys/power/state`, swap at least as large as RAM, the
 `resume=` kernel argument, an initramfs resume hook, and the hibernate service.
-It also lists the active TLP and GPU modes, CPU boost, and the platform choices.
+It also lists the active TLP and GPU modes, CPU boost, kernel lockdown, and the
+platform choices. When S4 is missing it names the reason: kernel lockdown (as
+with Secure Boot) is reported separately from a genuine kernel/ACPI limitation.
 
 ## Overview and battery
 

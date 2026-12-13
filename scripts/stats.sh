@@ -116,3 +116,6 @@ if [ -e /usr/lib/systemd/system/systemd-hibernate.service ]; then
 else
   printf 'hibernate_service\t0\n'
 fi
+if [ -r /sys/kernel/security/lockdown ]; then
+  printf 'lockdown\t%s\n' "$(cat /sys/kernel/security/lockdown 2>/dev/null)"
+fi

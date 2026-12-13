@@ -250,6 +250,14 @@ BarWidget {
   readonly property bool hibernateResume: String(root.statsInfo.hibernate_resume || "") === "1"
   readonly property bool hibernateInitramfs: String(root.statsInfo.hibernate_initramfs || "") === "1"
   readonly property bool hibernateService: String(root.statsInfo.hibernate_service || "") === "1"
+  readonly property string lockdownText: String(root.statsInfo.lockdown || "")
+  readonly property bool lockdownActive: root.lockdownText.indexOf("[integrity]") !== -1
+    || root.lockdownText.indexOf("[confidentiality]") !== -1
+  readonly property string s4Detail: {
+    if (root.hibernateState) return strings.t("diag.s4Ok")
+    if (root.lockdownActive) return strings.t("diag.s4Lockdown")
+    return strings.t("diag.s4No")
+  }
   readonly property bool hibernationReady: root.hibernateState && root.hibernateSwap
     && root.hibernateResume && root.hibernateInitramfs && root.hibernateService
   readonly property string swapText: {
@@ -2099,7 +2107,7 @@ BarWidget {
         DiagRow {
           ok: root.hibernateState
           label: strings.t("diag.s4")
-          detail: root.hibernateState ? strings.t("diag.s4Ok") : strings.t("diag.s4No")
+          detail: root.s4Detail
           foreground: root.foreground
           fontFamily: root.fontFamily
         }
@@ -2172,6 +2180,12 @@ BarWidget {
           value: root.boostAvailable
             ? (root.boostEnabled ? strings.t("diag.enabled") : strings.t("diag.disabled"))
             : "—"
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        StatRow {
+          label: strings.t("diag.lockdown")
+          value: root.lockdownText !== "" ? root.lockdownText : "—"
           foreground: root.foreground
           fontFamily: root.fontFamily
         }
