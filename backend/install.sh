@@ -1,0 +1,72 @@
+#!/bin/bash
+# One-time root setup for the TLP Power Mode Advanced tab.
+# Installs our helper scripts and polkit actions, removes the old Omarchy
+# Power Manager backend if it is still present, and applies the settings.
+set -euo pipefail
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "This script must be run as root (pkexec or sudo)." >&2
+  exit 1
+fi
+
+HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+LIBEXEC="/usr/local/libexec/kostya-tlp-power"
+POLICY_DIR="/usr/share/polkit-1/actions"
+UDEV_DIR="/etc/udev/rules.d"
+LOGIND_DIR="/etc/systemd/logind.conf.d"
+SLEEP_DIR="/etc/systemd/sleep.conf.d"
+TMPFILES="/etc/tmpfiles.d/kostya-tlp-power-battery-limiter.conf"
+
+install -d -m 755 "$LIBEXEC"
+install -m 755 "$HERE/apply" "$LIBEXEC/apply"
+install -m 755 "$HERE/profile-switch" "$LIBEXEC/profile-switch"
+install -m 755 "$HERE/limit" "$LIBEXEC/limit"
+install -m 644 "$HERE/io.github.kostya.tlp-power.policy" "$POLICY_DIR/io.github.kostya.tlp-power.policy"
+
+# Remove the backend left by the old Omarchy Power Manager plugin.
+rm -f "$UDEV_DIR/90-omarchy-power-manager.rules" \
+  "$POLICY_DIR/org.omarchy.plugins.power-manager.policy" \
+  "$LOGIND_DIR/90-power-manager.conf" \
+  "$SLEEP_DIR/90-power-manager.conf" \
+  "/etc/tmpfiles.d/battery-limiter.conf"
+rm -rf "/usr/local/libexec/omarchy-power-manager"
+
+# Find the invoking user's config.
+uid="${PKEXEC_UID:-${SUDO_UID:-}}"
+if [ -z "$uid" ]; then
+  echo "Cannot determine the invoking user (PKEXEC_UID/SUDO_UID missing)." >&2
+  exit 1
+fi
+user=$(id -nu "$uid")
+home=$(getent passwd "$user" | cut -d: -f6)
+config="$home/.config/kostya-tlp-power.json"
+old_config="$home/.config/onlyvishesh.power-manager.json"
+if [ ! -f "$config" ]; then
+  if [ -f "$old_config" ]; then
+    cp "$old_config" "$config"
+  else
+    printf '{}\n' > "$config"
+  fi
+fi
+chown "$user:" "$config"
+
+# Keep the hardware charge limit across reboots in our own tmpfiles rule.
+for battery in /sys/class/power_supply/BAT*; do
+  [ -r "$battery/charge_control_end_threshold" ] || continue
+  limit=$(cat "$battery/charge_control_end_threshold" 2>/dev/null || true)
+  case $limit in ''|*[!0-9]*) break ;; esac
+  if [ "$limit" -lt 100 ]; then
+    printf 'w %s/charge_control_end_threshold - - - - %s\n' "$battery" "$limit" > "$TMPFILES"
+  else
+    rm -f "$TMPFILES"
+  fi
+  break
+done
+
+# Install our udev rule and apply the current state.
+"$LIBEXEC/apply" "$config" >/dev/null
+command -v udevadm >/dev/null 2>&1 && udevadm control --reload-rules 2>/dev/null || true
+systemctl kill -s HUP systemd-logind >/dev/null 2>&1 || true
+
+echo "Installed the TLP Power Mode backend."
+echo "Config: $config"

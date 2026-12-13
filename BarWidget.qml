@@ -52,6 +52,9 @@ BarWidget {
   property int pendingBatteryLimit: 100
   property bool pendingLimitInitialized: false
   property bool autoProfileBusy: false
+  property bool backendBusy: false
+  property bool backendError: false
+  property bool backendPending: false
 
   // Bar display options, stored in this widget's shell.json entry. The local
   // object keeps two quick toggles from racing on a stale `settings` echo:
@@ -60,13 +63,16 @@ BarWidget {
     showPercentage: setting("showPercentage", false) === true,
     showWatts: setting("showWatts", false) === true,
     sensorInterval: root.normalizeSensorInterval(setting("sensorInterval", 2)),
-    barOrder: root.normalizeBarOrder(setting("barOrder", ["watts", "icon", "percentage"]))
+    barOrder: root.normalizeBarOrder(setting("barOrder", ["watts", "icon", "percentage"])),
+    backendEnabled: setting("backendEnabled", true) !== false
   })
   readonly property bool showPercentage: root.displayOptions.showPercentage === true
   readonly property bool showWatts: root.displayOptions.showWatts === true
   readonly property real sensorInterval: root.normalizeSensorInterval(root.displayOptions.sensorInterval)
   readonly property var barOrder: root.normalizeBarOrder(root.displayOptions.barOrder)
+  readonly property bool backendEnabled: root.displayOptions.backendEnabled !== false
   readonly property var sensorIntervalValues: [0.1, 0.2, 0.5, 1, 2, 5, 10]
+  readonly property bool advancedUsable: root.powerConfigLoaded && !root.configBusy && root.backendEnabled
   readonly property real barSpacing: Style.space(4)
   readonly property real barWattsGap: Style.space(3)
   readonly property real barWattsWidth: wattsMetrics.advanceWidth
@@ -251,9 +257,9 @@ BarWidget {
     if (url.indexOf("file://") === 0) url = url.substring(7)
     try { return decodeURIComponent(url) } catch (e) { return url }
   }
-  readonly property string powerConfigPath: (Quickshell.env("HOME") || "") + "/.config/onlyvishesh.power-manager.json"
-  readonly property string powerApplyHelper: "/usr/local/libexec/omarchy-power-manager/power-manager-apply"
-  readonly property string powerLimitHelper: "/usr/local/libexec/omarchy-power-manager/power-manager-limit"
+  readonly property string powerConfigPath: (Quickshell.env("HOME") || "") + "/.config/kostya-tlp-power.json"
+  readonly property string powerApplyHelper: "/usr/local/libexec/kostya-tlp-power/apply"
+  readonly property string powerLimitHelper: "/usr/local/libexec/kostya-tlp-power/limit"
 
   Commons.Translations {
     id: strings
@@ -462,11 +468,22 @@ BarWidget {
   }
 
   function applyConfig() {
-    if (!root.powerConfigLoaded || root.configBusy) return
+    if (!root.powerConfigLoaded || root.configBusy || !root.backendEnabled) return
     root.configError = false
     root.configBusy = true
     root.pendingConfigWrite = Qt.btoa(JSON.stringify(root.editConfig, null, 2))
     configWriteProc.running = true
+  }
+
+  function setBackendEnabled(value) {
+    var enabled = value === true
+    if (root.backendBusy || root.configBusy || enabled === root.backendEnabled) return
+    root.backendBusy = true
+    root.backendError = false
+    root.backendPending = enabled
+    backendProc.command = ["pkexec", root.powerApplyHelper,
+      enabled ? root.powerConfigPath : "--disable"]
+    backendProc.running = true
   }
 
   function autoState() {
@@ -482,7 +499,7 @@ BarWidget {
   }
 
   function applyAutoProfile(force) {
-    if (root.previewMode) return
+    if (root.previewMode || !root.backendEnabled) return
     if (!root.powerConfigLoaded || !root.powerConfig.enabled) return
     var profile = root.autoProfileForState(root.autoState())
     if (profile === "" || root.autoProfileBusy || root.switching) return
@@ -558,7 +575,8 @@ BarWidget {
       showPercentage: root.showPercentage,
       showWatts: root.showWatts,
       sensorInterval: root.sensorInterval,
-      barOrder: root.normalizeBarOrder(value)
+      barOrder: root.normalizeBarOrder(value),
+      backendEnabled: root.backendEnabled
     }
     root.displayOptions = next
     root.persistSettings(next)
@@ -655,6 +673,7 @@ BarWidget {
     entry.showWatts = next.showWatts
     entry.sensorInterval = next.sensorInterval
     entry.barOrder = next.barOrder
+    entry.backendEnabled = next.backendEnabled
     root.settings = entry
     if (root.bar && root.bar.shell && typeof root.bar.shell.updateEntryInline === "function")
       root.bar.shell.updateEntryInline(root.moduleName, entry)
@@ -669,7 +688,8 @@ BarWidget {
       showPercentage: root.showPercentage,
       showWatts: root.showWatts,
       sensorInterval: root.sensorInterval,
-      barOrder: root.barOrder
+      barOrder: root.barOrder,
+      backendEnabled: root.backendEnabled
     }
     next[name] = !next[name]
     root.displayOptions = next
@@ -681,7 +701,8 @@ BarWidget {
       showPercentage: root.showPercentage,
       showWatts: root.showWatts,
       sensorInterval: root.normalizeSensorInterval(value),
-      barOrder: root.barOrder
+      barOrder: root.barOrder,
+      backendEnabled: root.backendEnabled
     }
     root.displayOptions = next
     root.persistSettings(next)
@@ -902,6 +923,7 @@ BarWidget {
     function toggleBoost(): void { root.toggleBoost() }
     function toggleBatteryProtection(): void { root.toggleBatteryProtection() }
     function toggleChargeLimit(): void { root.toggleBatteryProtection() }
+    function toggleBackend(): void { root.setBackendEnabled(!root.backendEnabled) }
   }
 
   Process {
@@ -1036,7 +1058,7 @@ BarWidget {
 
   Process {
     id: configReadProc
-    command: ["bash", "-c", "cat \"$HOME/.config/onlyvishesh.power-manager.json\" 2>/dev/null || echo '{}'"]
+    command: ["bash", "-c", "cat \"$HOME/.config/kostya-tlp-power.json\" 2>/dev/null || echo '{}'"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.readPowerConfig(text)
@@ -1045,7 +1067,7 @@ BarWidget {
 
   Process {
     id: configWriteProc
-    command: ["sh", "-c", "echo \"$1\" | base64 -d > \"$HOME/.config/onlyvishesh.power-manager.json\"", "sh", root.pendingConfigWrite]
+    command: ["sh", "-c", "echo \"$1\" | base64 -d > \"$HOME/.config/kostya-tlp-power.json\"", "sh", root.pendingConfigWrite]
     onExited: function(exitCode) {
       if (exitCode !== 0) {
         root.configBusy = false
@@ -1059,7 +1081,7 @@ BarWidget {
 
   Process {
     id: applyProc
-    command: ["pkexec", root.powerApplyHelper]
+    command: ["pkexec", root.powerApplyHelper, root.powerConfigPath]
     onExited: function(exitCode) {
       if (exitCode !== 0) {
         root.configBusy = false
@@ -1072,7 +1094,7 @@ BarWidget {
           && root.pendingBatteryLimit !== root.hardwareBatteryLimit
           && batteryPath !== "") {
         limitProc.command = ["pkexec", root.powerLimitHelper,
-          String(root.pendingBatteryLimit), batteryPath, "/etc/tmpfiles.d/battery-limiter.conf"]
+          String(root.pendingBatteryLimit), batteryPath]
         limitProc.running = true
       } else {
         root.configBusy = false
@@ -1087,6 +1109,31 @@ BarWidget {
       root.configBusy = false
       if (exitCode !== 0) root.configError = true
       root.refreshStats()
+    }
+  }
+
+  Process {
+    id: backendProc
+    onExited: function(exitCode) {
+      root.backendBusy = false
+      if (exitCode !== 0) {
+        root.backendError = true
+        return
+      }
+      var next = {
+        showPercentage: root.showPercentage,
+        showWatts: root.showWatts,
+        sensorInterval: root.sensorInterval,
+        barOrder: root.barOrder,
+        backendEnabled: root.backendPending
+      }
+      root.displayOptions = next
+      root.persistSettings(next)
+      if (root.backendPending) {
+        root.refreshPowerConfig()
+        root.refreshStats()
+        root.applyAutoProfile(true)
+      }
     }
   }
 
@@ -1566,10 +1613,44 @@ BarWidget {
 
         Toggle {
           width: parent.width
+          label: strings.t("advanced.backend")
+          description: strings.t("advanced.backendHint")
+          checked: root.backendEnabled
+          enabled: !root.backendBusy && !root.configBusy
+          opacity: enabled ? 1 : 0.55
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onClicked: root.setBackendEnabled(!root.backendEnabled)
+        }
+
+        Text {
+          width: parent.width
+          visible: root.backendError
+          textFormat: Text.PlainText
+          text: strings.t("advanced.backendError")
+          color: Commons.Color.urgent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        Text {
+          width: parent.width
+          visible: !root.backendEnabled
+          textFormat: Text.PlainText
+          text: strings.t("advanced.backendDisabledHint")
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        Toggle {
+          width: parent.width
           label: strings.t("advanced.autoManagement")
           description: strings.t("advanced.autoManagementHint")
           checked: root.getEdit("enabled", true) === true
-          enabled: root.powerConfigLoaded && !root.configBusy
+          enabled: root.advancedUsable
           opacity: enabled ? 1 : 0.55
           foreground: root.foreground
           fontFamily: root.fontFamily
@@ -1589,7 +1670,7 @@ BarWidget {
         ConfigToggle {
           label: strings.t("advanced.preventDegradation")
           checked: root.batteryProtectionChecked
-          usable: root.batteryLimitSupported && root.powerConfigLoaded && !root.configBusy
+          usable: root.batteryLimitSupported && root.advancedUsable
           foreground: root.foreground
           fontFamily: root.fontFamily
           onToggled: root.toggleBatteryProtection()
@@ -1601,7 +1682,7 @@ BarWidget {
           value: root.pendingBatteryLimit
           from: 50
           to: 100
-          usable: root.batteryLimitSupported && root.powerConfigLoaded && !root.configBusy
+          usable: root.batteryLimitSupported && root.advancedUsable
           foreground: root.foreground
           fontFamily: root.fontFamily
           onModified: function(value) { root.setPendingBatteryLimit(value) }
@@ -1632,7 +1713,7 @@ BarWidget {
           value: Number(root.getEdit("idle.ac.sleepAfterMinutes", 30))
           from: 0
           to: 600
-          usable: root.powerConfigLoaded && !root.configBusy
+          usable: root.advancedUsable
           foreground: root.foreground
           fontFamily: root.fontFamily
           onModified: function(value) { root.setEdit("idle.ac.sleepAfterMinutes", value) }
@@ -1641,7 +1722,7 @@ BarWidget {
           label: strings.t("advanced.actionOnIdle")
           value: String(root.getEdit("idle.ac.afterSleep", "suspend"))
           options: root.actionOptions
-          usable: root.powerConfigLoaded && !root.configBusy
+          usable: root.advancedUsable
           foreground: root.foreground
           fontFamily: root.fontFamily
           onChanged: function(value) { root.setEdit("idle.ac.afterSleep", value) }
@@ -1651,7 +1732,7 @@ BarWidget {
           value: Number(root.getEdit("idle.ac.hibernateAfterMinutes", 60))
           from: 0
           to: 600
-          usable: root.powerConfigLoaded && !root.configBusy
+          usable: root.advancedUsable
           foreground: root.foreground
           fontFamily: root.fontFamily
           onModified: function(value) { root.setEdit("idle.ac.hibernateAfterMinutes", value) }
@@ -1671,7 +1752,7 @@ BarWidget {
           value: Number(root.getEdit("idle.batteryHigh.sleepAfterMinutes", 15))
           from: 0
           to: 600
-          usable: root.powerConfigLoaded && !root.configBusy
+          usable: root.advancedUsable
           foreground: root.foreground
           fontFamily: root.fontFamily
           onModified: function(value) { root.setEdit("idle.batteryHigh.sleepAfterMinutes", value) }
@@ -1680,7 +1761,7 @@ BarWidget {
           label: strings.t("advanced.actionOnIdle")
           value: String(root.getEdit("idle.batteryHigh.afterSleep", "suspend"))
           options: root.actionOptions
-          usable: root.powerConfigLoaded && !root.configBusy
+          usable: root.advancedUsable
           foreground: root.foreground
           fontFamily: root.fontFamily
           onChanged: function(value) { root.setEdit("idle.batteryHigh.afterSleep", value) }
@@ -1690,7 +1771,7 @@ BarWidget {
           value: Number(root.getEdit("idle.batteryHigh.hibernateAfterMinutes", 30))
           from: 0
           to: 600
-          usable: root.powerConfigLoaded && !root.configBusy
+          usable: root.advancedUsable
           foreground: root.foreground
           fontFamily: root.fontFamily
           onModified: function(value) { root.setEdit("idle.batteryHigh.hibernateAfterMinutes", value) }
@@ -1710,7 +1791,7 @@ BarWidget {
           value: Number(root.getEdit("idle.batteryLow.sleepAfterMinutes", 5))
           from: 0
           to: 600
-          usable: root.powerConfigLoaded && !root.configBusy
+          usable: root.advancedUsable
           foreground: root.foreground
           fontFamily: root.fontFamily
           onModified: function(value) { root.setEdit("idle.batteryLow.sleepAfterMinutes", value) }
@@ -1719,7 +1800,7 @@ BarWidget {
           label: strings.t("advanced.actionOnIdle")
           value: String(root.getEdit("idle.batteryLow.afterSleep", "suspend"))
           options: root.actionOptions
-          usable: root.powerConfigLoaded && !root.configBusy
+          usable: root.advancedUsable
           foreground: root.foreground
           fontFamily: root.fontFamily
           onChanged: function(value) { root.setEdit("idle.batteryLow.afterSleep", value) }
@@ -1729,7 +1810,7 @@ BarWidget {
           value: Number(root.getEdit("idle.batteryLow.hibernateAfterMinutes", 15))
           from: 0
           to: 600
-          usable: root.powerConfigLoaded && !root.configBusy
+          usable: root.advancedUsable
           foreground: root.foreground
           fontFamily: root.fontFamily
           onModified: function(value) { root.setEdit("idle.batteryLow.hibernateAfterMinutes", value) }
@@ -1747,7 +1828,7 @@ BarWidget {
         ConfigToggle {
           label: strings.t("advanced.ignoreLid")
           checked: root.getEdit("lid.ignoreLidClose", false) === true
-          usable: root.powerConfigLoaded && !root.configBusy
+          usable: root.advancedUsable
           foreground: root.foreground
           fontFamily: root.fontFamily
           onToggled: root.setEdit("lid.ignoreLidClose", !(root.getEdit("lid.ignoreLidClose", false) === true))
@@ -1756,7 +1837,7 @@ BarWidget {
           label: strings.t("advanced.lidAC")
           value: String(root.getEdit("lid.ac.action", "suspend"))
           options: root.actionOptions
-          usable: root.powerConfigLoaded && !root.configBusy
+          usable: root.advancedUsable
           foreground: root.foreground
           fontFamily: root.fontFamily
           onChanged: function(value) { root.setEdit("lid.ac.action", value) }
@@ -1765,7 +1846,7 @@ BarWidget {
           label: strings.t("advanced.lidBatteryHigh")
           value: String(root.getEdit("lid.batteryHigh.action", "suspend"))
           options: root.actionOptions
-          usable: root.powerConfigLoaded && !root.configBusy
+          usable: root.advancedUsable
           foreground: root.foreground
           fontFamily: root.fontFamily
           onChanged: function(value) { root.setEdit("lid.batteryHigh.action", value) }
@@ -1774,7 +1855,7 @@ BarWidget {
           label: strings.t("advanced.lidBatteryLow")
           value: String(root.getEdit("lid.batteryLow.action", "suspend"))
           options: root.actionOptions
-          usable: root.powerConfigLoaded && !root.configBusy
+          usable: root.advancedUsable
           foreground: root.foreground
           fontFamily: root.fontFamily
           onChanged: function(value) { root.setEdit("lid.batteryLow.action", value) }
@@ -1794,7 +1875,7 @@ BarWidget {
           fontFamily: root.fontFamily
           bordered: true
           active: root.configDirty
-          enabled: root.powerConfigLoaded && !root.configBusy
+          enabled: root.advancedUsable
           onClicked: root.applyConfig()
         }
 

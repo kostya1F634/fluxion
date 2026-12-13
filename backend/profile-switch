@@ -1,0 +1,165 @@
+#!/bin/bash
+# Adapted from Omarchy Power Manager by OnlyVishesh (MIT).
+# Applies the Advanced profile, brightness, idle and lid settings for the
+# current power state. Called by the power-supply udev rule and by apply.
+set -euo pipefail
+export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+
+CONFIG_FILE="${1:-}"
+if [ -z "$CONFIG_FILE" ]; then
+  if [ -n "${PKEXEC_UID:-}" ]; then
+    user=$(id -nu "$PKEXEC_UID" 2>/dev/null || true)
+    home=$(getent passwd "$user" 2>/dev/null | cut -d: -f6 || true)
+    [ -n "$home" ] && CONFIG_FILE="$home/.config/kostya-tlp-power.json"
+  fi
+fi
+case $CONFIG_FILE in
+  /home/*/.config/kostya-tlp-power.json) ;;
+  *) echo "unexpected config path" >&2; exit 1 ;;
+esac
+if [ ! -f "$CONFIG_FILE" ] || ! jq empty "$CONFIG_FILE" 2>/dev/null; then
+  echo "config missing or invalid" >&2; exit 1
+fi
+
+ACTIVE_USER=""
+if [ -n "${PKEXEC_UID:-}" ]; then
+  ACTIVE_USER=$(id -nu "$PKEXEC_UID" 2>/dev/null || true)
+fi
+if [ -z "$ACTIVE_USER" ]; then
+  ACTIVE_USER=$(who -u 2>/dev/null | awk '{ print $1; exit }' || true)
+fi
+ACTIVE_HOME=""
+if [ -n "$ACTIVE_USER" ]; then
+  ACTIVE_HOME=$(getent passwd "$ACTIVE_USER" | cut -d: -f6 || true)
+fi
+
+valid_action() {
+  case $1 in
+    ignore|suspend|hybrid-sleep|hibernate|suspend-then-hibernate|poweroff) printf '%s' "$1" ;;
+    *) printf 'suspend' ;;
+  esac
+}
+valid_minutes() {
+  case $1 in ''|*[!0-9]*) printf '15' ;; *) if [ "$1" -gt 600 ]; then printf '600'; else printf '%s' "$1"; fi ;; esac
+}
+
+PSY_PATH="/sys/class/power_supply"
+AC_ONLINE=false
+if [ -d "$PSY_PATH" ]; then
+  for supply in "$PSY_PATH"/*; do
+    [ -d "$supply" ] || continue
+    type=$(cat "$supply/type" 2>/dev/null || true)
+    case $type in
+      Mains|USB|USB_PD|USB_C)
+        if [ "$(cat "$supply/online" 2>/dev/null | tr -d '[:space:]')" = "1" ]; then AC_ONLINE=true; break; fi
+        ;;
+    esac
+  done
+fi
+
+BAT_COUNT=0; BAT_CAP_SUM=0; BAT_PRESENT=false
+if [ -d "$PSY_PATH" ]; then
+  for supply in "$PSY_PATH"/*; do
+    [ -d "$supply" ] || continue
+    is_bat=false
+    type=$(cat "$supply/type" 2>/dev/null || true)
+    if [ "$type" = "Battery" ] || [[ "$(basename "$supply")" =~ ^BAT[0-9]+ ]]; then is_bat=true; fi
+    if [ "$is_bat" = "true" ]; then
+      BAT_PRESENT=true
+      if [ -r "$supply/capacity" ]; then
+        cap=$(cat "$supply/capacity" 2>/dev/null | tr -d '[:space:]' || true)
+        if [[ "$cap" =~ ^[0-9]+$ ]]; then BAT_CAP_SUM=$((BAT_CAP_SUM + cap)); BAT_COUNT=$((BAT_COUNT + 1)); fi
+      fi
+    fi
+  done
+fi
+BAT_CAP=$(( BAT_COUNT > 0 ? BAT_CAP_SUM / BAT_COUNT : 100 ))
+
+ENABLED=$(jq -r 'if has("enabled") and .enabled == false then "false" else "true" end' "$CONFIG_FILE")
+THRESHOLD=$(jq -r '(.batteryThreshold // 30)' "$CONFIG_FILE")
+case $THRESHOLD in ''|*[!0-9]*) THRESHOLD=30 ;; esac
+if [ "$THRESHOLD" -gt 100 ]; then THRESHOLD=100; fi
+
+STATE_KEY="ac"
+if [ "$ENABLED" = "true" ] && { [ "$AC_ONLINE" = "false" ] && [ "$BAT_PRESENT" = "true" ]; }; then
+  if [ "$BAT_CAP" -le "$THRESHOLD" ]; then STATE_KEY="batteryLow"; else STATE_KEY="batteryHigh"; fi
+fi
+
+if [ "$ENABLED" = "false" ]; then
+  echo '{"enabled": false, "state": "disabled", "success": true}'
+  exit 0
+fi
+
+NEW_PROF=$(jq -r ".profiles?.${STATE_KEY} // \"balanced\"" "$CONFIG_FILE" 2>/dev/null || echo "balanced")
+case $NEW_PROF in power-saver|balanced|performance) ;; *) NEW_PROF="balanced" ;; esac
+
+if command -v tlpctl >/dev/null 2>&1; then
+  if [ -n "$ACTIVE_USER" ] && [ "$(id -u)" -eq 0 ]; then
+    runuser -u "$ACTIVE_USER" -- tlpctl set "$NEW_PROF" >/dev/null 2>&1 || true
+  else
+    tlpctl set "$NEW_PROF" >/dev/null 2>&1 || true
+  fi
+fi
+
+BRIGHT_AUTO=$(jq -r 'if .brightness?.auto == true then "true" else "false" end' "$CONFIG_FILE")
+if [ "$BRIGHT_AUTO" = "true" ]; then
+  BRIGHT=$(jq -r ".brightness?.${STATE_KEY} // empty" "$CONFIG_FILE" 2>/dev/null || true)
+  case $BRIGHT in ''|*[!0-9]*) BRIGHT="" ;; esac
+  if [ -n "$BRIGHT" ] && [ "$BRIGHT" -gt 0 ]; then
+    if [ "$(id -u)" -eq 0 ]; then
+      command -v brightnessctl >/dev/null 2>&1 && brightnessctl set "${BRIGHT}%" >/dev/null 2>&1 || true
+    else
+      command -v omarchy-brightness-display >/dev/null 2>&1 && omarchy-brightness-display --no-osd "$BRIGHT" >/dev/null 2>&1 || true
+    fi
+  fi
+fi
+
+if [ "$(id -u)" -eq 0 ] || [ -n "${OMARCHY_SYSTEMD_LOGIND_DIR:-}" ] || [ -n "${OMARCHY_SYSTEMD_SLEEP_DIR:-}" ]; then
+  IDLE_MINS=$(valid_minutes "$(jq -r ".idle?.${STATE_KEY}?.sleepAfterMinutes // 15" "$CONFIG_FILE")")
+  IDLE_ACT=$(valid_action "$(jq -r ".idle?.${STATE_KEY}?.afterSleep // \"suspend\"" "$CONFIG_FILE")")
+  HIB_MINS=$(valid_minutes "$(jq -r ".idle?.${STATE_KEY}?.hibernateAfterMinutes // 15" "$CONFIG_FILE")")
+  LID_IGN=$(jq -r 'if .lid?.ignoreLidClose == true then "true" else "false" end' "$CONFIG_FILE")
+  LID_AC=$(valid_action "$(jq -r '.lid?.ac?.action // "suspend"' "$CONFIG_FILE")")
+  if [ "$STATE_KEY" = "batteryLow" ]; then
+    LID_BAT=$(valid_action "$(jq -r '.lid?.batteryLow?.action // .lid?.battery?.action // "suspend"' "$CONFIG_FILE")")
+  else
+    LID_BAT=$(valid_action "$(jq -r '.lid?.batteryHigh?.action // .lid?.battery?.action // "suspend"' "$CONFIG_FILE")")
+  fi
+  if [ "$LID_IGN" = "true" ]; then
+    LID_AC="ignore"; LID_BAT="ignore"
+  fi
+
+  LOGIND_DIR="${OMARCHY_SYSTEMD_LOGIND_DIR:-/etc/systemd/logind.conf.d}"
+  SLEEP_DIR="${OMARCHY_SYSTEMD_SLEEP_DIR:-/etc/systemd/sleep.conf.d}"
+  mkdir -p "$LOGIND_DIR" "$SLEEP_DIR"
+  cat <<INI > "$LOGIND_DIR/90-kostya-tlp-power.conf"
+[Login]
+HandleLidSwitch=$LID_BAT
+HandleLidSwitchExternalPower=$LID_AC
+HandleLidSwitchDocked=ignore
+IdleAction=$IDLE_ACT
+IdleActionSec=$((IDLE_MINS * 60))
+INI
+  cat <<INI > "$SLEEP_DIR/90-kostya-tlp-power.conf"
+[Sleep]
+HibernateDelaySec=$((HIB_MINS * 60))
+SuspendEstimationSec=3600
+INI
+  systemctl kill -s HUP systemd-logind >/dev/null 2>&1 || true
+
+  if [ -n "$ACTIVE_USER" ] && [ -n "$ACTIVE_HOME" ] && [ -f "$ACTIVE_HOME/.config/omarchy/shell.json" ] && [ "$IDLE_MINS" -gt 0 ]; then
+    lock_sec=$((IDLE_MINS * 60))
+    scr_sec=$((lock_sec - 30))
+    [ "$scr_sec" -lt 30 ] && scr_sec=30
+    shell_conf="$ACTIVE_HOME/.config/omarchy/shell.json"
+    tmp="$shell_conf.tmp"
+    if jq ".idle.screensaver = $scr_sec | .idle.lock = $lock_sec" "$shell_conf" > "$tmp" 2>/dev/null; then
+      chown "$ACTIVE_USER:" "$tmp" 2>/dev/null || true
+      mv "$tmp" "$shell_conf" 2>/dev/null || rm -f "$tmp"
+    else
+      rm -f "$tmp"
+    fi
+  fi
+fi
+
+echo "{\"enabled\": true, \"state\": \"$STATE_KEY\", \"profile\": \"$NEW_PROF\", \"success\": true}"

@@ -1,0 +1,34 @@
+# TLP Power Mode backend
+
+The Advanced tab needs a small root-owned helper for what an unprivileged
+desktop process cannot do: write the logind idle/lid drop-ins, install the
+power-supply udev hook, and persist the hardware battery charge limit.
+
+The scripts here are adapted from
+[Omarchy Power Manager](https://github.com/onlyVishesh/omarchy-power-manager)
+by OnlyVishesh, used under the MIT license. The original copyright notice is
+preserved in the plugin's LICENSE file and in the script headers.
+
+## Install
+
+Run once, from the plugin folder:
+
+```bash
+sudo ~/.config/omarchy/plugins/kostya.tlp-power/backend/install.sh
+```
+
+The installer also removes the backend and udev/logind overrides left by the
+old Omarchy Power Manager plugin. The settings are kept in
+`~/.config/kostya-tlp-power.json`.
+
+## Disable without removing
+
+Advanced > Plugin backend removes our udev/logind/sleep overrides through the
+same polkit action, so the system uses its default behavior. The helper stays
+installed so the switch can be turned back on.
+
+## Uninstall
+
+```bash
+sudo ~/.config/omarchy/plugins/kostya.tlp-power/backend/uninstall.sh
+```

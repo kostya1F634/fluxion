@@ -56,10 +56,10 @@ the battery does not support a charge limit.
 
 ### Automatic management
 
-Advanced mirrors Omarchy Power Manager's Advanced tab and shares its config
-(`~/.config/onlyvishesh.power-manager.json`) and installed backend
-(`/usr/local/libexec/omarchy-power-manager/`). **Enable automatic management**
-means: after Apply, the system follows the AC / Battery High / Battery Low state.
+Advanced mirrors Omarchy Power Manager's Advanced tab, but uses its own config
+(`~/.config/kostya-tlp-power.json`) and backend
+(`/usr/local/libexec/kostya-tlp-power/`). **Enable automatic management** means:
+after Apply, the system follows the AC / Battery High / Battery Low state.
 
 - On AC, it uses `profiles.ac`; on battery it uses `profiles.batteryHigh` above
   `batteryThreshold` and `profiles.batteryLow` at or below it. In this plugin the
@@ -70,8 +70,18 @@ means: after Apply, the system follows the AC / Battery High / Battery Low state
   UPower state changes. With management off, the current profile and existing
   system rules are left alone.
 
-The advanced controls need the Power Manager backend; if it is removed, Apply
-reports an error until the helper is restored.
+### Plugin backend
+
+The top of Advanced has **Plugin backend**. Turning it off runs the privileged
+helper with `--disable`, which removes our udev rule and the logind idle/lid and
+sleep drop-ins, then reloads udev/logind. The system then uses its default
+behavior; TLP, GPU, CPU and battery controls keep working manually. Turning it
+back on reinstalls the hooks and applies the saved Advanced settings. Both
+directions ask for authentication.
+
+The backend is installed by `backend/install.sh` (see Install below). It is
+independent of the old Omarchy Power Manager plugin; the installer also removes
+the backend and udev/logind files left by that plugin.
 
 ### Diag.
 
@@ -129,9 +139,10 @@ omarchy bar set kostya.tlp-power showWatts true
 - TLP 1.11 or newer with `tlp-pd` running for the profile row.
 - `asusctl` with an AMD/ASUS platform profile for the GPU modes.
 - UPower for the battery readings (installed with Omarchy).
-- The Omarchy Power Manager backend (`/usr/local/libexec/omarchy-power-manager`)
-  for the full Advanced tab and its automatic idle/lid management.
-- `pkexec` for changing CPU Turbo Boost, applying Advanced, and the battery limit.
+- The plugin backend at `/usr/local/libexec/kostya-tlp-power/` for Advanced and
+  its automatic idle/lid management; `backend/install.sh` installs it.
+- `pkexec` for changing CPU Turbo Boost, applying Advanced, the battery limit,
+  and turning the plugin backend on or off.
 - No extra packages.
 
 ## Usage
@@ -139,13 +150,21 @@ omarchy bar set kostya.tlp-power showWatts true
 - **Left click** — open the popup.
 - **Right click** — switch to the next TLP profile.
 - **Scroll** — step through the TLP profiles.
-- **IPC** — `omarchy-shell kostya.tlp-power toggle|cycle|refresh|showOverview|showGpu|showCpu|showAdvanced|showDiag|showSettings|gpuQuiet|gpuBalanced|gpuPerformance|toggleBoost|toggleChargeLimit|togglePercentage|toggleWatts|sensorInterval <seconds>|setBarOrder <watts,icon,percentage>`.
+- **IPC** — `omarchy-shell kostya.tlp-power toggle|cycle|refresh|showOverview|showGpu|showCpu|showAdvanced|showDiag|showSettings|gpuQuiet|gpuBalanced|gpuPerformance|toggleBoost|toggleChargeLimit|toggleBackend|togglePercentage|toggleWatts|sensorInterval <seconds>|setBarOrder <watts,icon,percentage>`.
 
 The active TLP profile is TLP's own, chosen by `tlp-pd`; the widget keeps no
 separate profile setting. The GPU mode is the platform profile, so it follows
 changes made with `asusctl` or `powerprofilesctl` while the popup is open.
 
 ## Install
+
+One-time root setup for Advanced (also removes the old Power Manager backend):
+
+```bash
+sudo ~/.config/omarchy/plugins/kostya.tlp-power/backend/install.sh
+```
+
+Then enable the widget:
 
 ```bash
 omarchy plugin validate ~/.config/omarchy/plugins/kostya.tlp-power
