@@ -41,6 +41,38 @@ done
 [ -z "$cpu_temp" ] && cpu_temp=$acpi_temp
 [ -n "$cpu_temp" ] && printf 'cpu_temp_mc\t%s\n' "$cpu_temp"
 
+# Fan speeds. ASUS hwmon labels the two fans; fall back to fan1/fan2 when the
+# driver exposes no labels. acpi_fan duplicates the CPU fan, so ignore it.
+cpu_fan=""
+gpu_fan=""
+asus_hwmon=""
+for hwmon in /sys/class/hwmon/hwmon*; do
+  [ -r "$hwmon/name" ] || continue
+  if [ "$(cat "$hwmon/name" 2>/dev/null)" = "asus" ]; then
+    asus_hwmon=$hwmon
+    break
+  fi
+done
+if [ -n "$asus_hwmon" ]; then
+  for input in "$asus_hwmon"/fan*_input; do
+    [ -r "$input" ] || continue
+    label=$(cat "${input%_input}_label" 2>/dev/null || true)
+    value=$(cat "$input" 2>/dev/null || true)
+    case $label in
+      cpu_fan) cpu_fan=$value ;;
+      gpu_fan) gpu_fan=$value ;;
+    esac
+  done
+  if [ -z "$cpu_fan" ] && [ -r "$asus_hwmon/fan1_input" ]; then
+    cpu_fan=$(cat "$asus_hwmon/fan1_input" 2>/dev/null || true)
+  fi
+  if [ -z "$gpu_fan" ] && [ -r "$asus_hwmon/fan2_input" ]; then
+    gpu_fan=$(cat "$asus_hwmon/fan2_input" 2>/dev/null || true)
+  fi
+fi
+[ -n "$cpu_fan" ] && printf 'cpu_fan_rpm\t%s\n' "$cpu_fan"
+[ -n "$gpu_fan" ] && printf 'gpu_fan_rpm\t%s\n' "$gpu_fan"
+
 # Battery charge-limit interface, for the Advanced tab.
 for battery in /sys/class/power_supply/BAT*; do
   [ -d "$battery" ] || continue

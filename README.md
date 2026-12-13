@@ -13,15 +13,21 @@ update the widget immediately over D-Bus.
 ## Tabs
 
 - **Overview** — the TLP profile row at the top, then the GPU mode row and the
-  Turbo Boost switch, then the battery readings.
+  Turbo Boost switch, then the battery readings, and the screen and keyboard
+  backlight sliders.
 - **GPU** — the AMD platform profile switch (quiet, balanced, performance) and
-  the GPU temperature and frequency.
-- **CPU** — the Turbo Boost switch and the CPU temperature and mean frequency.
+  the GPU temperature, frequency, and fan speed.
+- **CPU** — the Turbo Boost switch and the CPU temperature, mean frequency, and
+  fan speed.
 - **Advanced** — automatic management, battery protection with a charge cut-off,
   sleep after inactivity for AC / Battery High / Battery Low, and lid actions.
 - **Diag.** — hibernation readiness (S4 state, swap, resume argument, initramfs
   hook, hibernate service) and the TLP/GPU/CPU system summary.
 - **Settings** — the two optional bar labels.
+
+The tab row scrolls horizontally when the localized labels do not fit; the
+wheel, a drag, or the thin scrollbar moves it, and the active tab is brought
+into view.
 
 ### GPU modes
 

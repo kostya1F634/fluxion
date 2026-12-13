@@ -276,8 +276,10 @@ BarWidget {
   readonly property bool boostEnabled: String(root.statsInfo.boost_enabled || "") === "1"
   readonly property string cpuTempText: root.formatTemperature(root.statsInfo.cpu_temp_mc)
   readonly property string cpuFreqText: root.formatCpuFrequency(root.statsInfo.cpu_freq_khz)
+  readonly property string cpuFanText: root.formatRpm(root.statsInfo.cpu_fan_rpm)
   readonly property string gpuTempText: root.formatTemperature(root.statsInfo.gpu_temp_mc)
   readonly property string gpuFreqText: root.formatGpuFrequency(root.statsInfo.gpu_freq_hz)
+  readonly property string gpuFanText: root.formatRpm(root.statsInfo.gpu_fan_rpm)
   readonly property bool hibernateState: String(root.statsInfo.hibernate_state || "") === "1"
   readonly property bool hibernateSwap: String(root.statsInfo.hibernate_swap_ok || "") === "1"
   readonly property bool hibernateResume: String(root.statsInfo.hibernate_resume || "") === "1"
@@ -733,6 +735,13 @@ BarWidget {
     return Commons.I18n.formatNumber(Math.round(value / 1000)) + " °C"
   }
 
+  function formatRpm(raw) {
+    if (raw === undefined || raw === null || String(raw).trim() === "") return "—"
+    var value = Number(raw)
+    if (!isFinite(value) || value < 0) return "—"
+    return Commons.I18n.formatNumber(Math.round(value)) + " RPM"
+  }
+
   function formatCpuFrequency(khz) {
     var value = Number(khz)
     if (!isFinite(value) || value <= 0) return "—"
@@ -1060,6 +1069,9 @@ BarWidget {
 
   onPluggedInChanged: root.applyAutoProfile(false)
   onBatteryFractionChanged: root.applyAutoProfile(false)
+  onCurrentTabChanged: {
+    if (tabsFlick) Qt.callLater(tabsFlick.revealSelected)
+  }
 
   Connections {
     target: PowerProfiles
@@ -1517,22 +1529,70 @@ BarWidget {
       width: contentFlick.width
       spacing: Style.space(10)
 
-      ButtonGroup {
-        id: tabs
-        options: [
-          { value: "overview", label: strings.t("tlp.tab.overview") },
-          { value: "gpu", label: strings.t("tlp.tab.gpu") },
-          { value: "cpu", label: strings.t("tlp.tab.cpu") },
-          { value: "advanced", label: strings.t("tlp.tab.advanced") },
-          { value: "diagnostics", label: strings.t("tlp.tab.diag") },
-          { value: "settings", label: strings.t("tlp.tab.settings") }
-        ]
-        value: root.currentTab
-        foreground: root.foreground
-        background: "transparent"
-        fontFamily: root.fontFamily
-        fontSize: Style.font.bodySmall
-        onChanged: function(value) { root.currentTab = value }
+      Flickable {
+        id: tabsFlick
+        width: parent.width
+        height: tabs.implicitHeight + Style.space(4)
+        contentWidth: tabs.implicitWidth
+        contentHeight: tabs.implicitHeight
+        clip: true
+        flickableDirection: Flickable.HorizontalFlick
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentWidth > width
+
+        function revealSelected() {
+          if (width <= 0 || contentWidth <= width) {
+            contentX = 0
+            return
+          }
+          var items = tabs.children
+          for (var i = 0; i < items.length; i++) {
+            var item = items[i]
+            if (!item || item.selected !== true) continue
+            var left = item.x
+            var right = left + item.width
+            if (left < contentX) contentX = left
+            else if (right > contentX + width)
+              contentX = Math.min(contentWidth - width, right - width)
+            return
+          }
+        }
+
+        ButtonGroup {
+          id: tabs
+          width: implicitWidth
+          height: implicitHeight
+          options: [
+            { value: "overview", label: strings.t("tlp.tab.overview") },
+            { value: "gpu", label: strings.t("tlp.tab.gpu") },
+            { value: "cpu", label: strings.t("tlp.tab.cpu") },
+            { value: "advanced", label: strings.t("tlp.tab.advanced") },
+            { value: "diagnostics", label: strings.t("tlp.tab.diag") },
+            { value: "settings", label: strings.t("tlp.tab.settings") }
+          ]
+          value: root.currentTab
+          foreground: root.foreground
+          background: "transparent"
+          fontFamily: root.fontFamily
+          fontSize: Style.font.bodySmall
+          onChanged: function(value) {
+            root.currentTab = value
+            Qt.callLater(tabsFlick.revealSelected)
+          }
+        }
+
+        QQC.ScrollBar.horizontal: QQC.ScrollBar { policy: QQC.ScrollBar.AsNeeded }
+
+        WheelHandler {
+          onWheel: function(event) {
+            if (tabsFlick.contentWidth <= tabsFlick.width) return
+            var delta = event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y
+            if (delta === 0) return
+            tabsFlick.contentX = Math.max(0, Math.min(tabsFlick.contentWidth - tabsFlick.width,
+              tabsFlick.contentX - delta))
+            event.accepted = true
+          }
+        }
       }
 
       // ---------- Overview: profiles at the top, battery below ----------
@@ -2029,6 +2089,12 @@ BarWidget {
           foreground: root.foreground
           fontFamily: root.fontFamily
         }
+        StatRow {
+          label: strings.t("gpu.fan")
+          value: root.gpuFanText
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
       }
 
       // ---------- CPU ----------
@@ -2112,6 +2178,12 @@ BarWidget {
         StatRow {
           label: strings.t("cpu.freq")
           value: root.cpuFreqText
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+        }
+        StatRow {
+          label: strings.t("cpu.fan")
+          value: root.cpuFanText
           foreground: root.foreground
           fontFamily: root.fontFamily
         }
