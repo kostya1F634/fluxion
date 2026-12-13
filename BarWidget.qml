@@ -81,6 +81,7 @@ BarWidget {
   readonly property bool advancedUsable: root.powerConfigLoaded && !root.configBusy && root.backendEnabled
   readonly property real barSpacing: Style.space(4)
   readonly property real barWattsGap: Style.space(3)
+  readonly property real gpuIconSlotWidth: Style.bar.iconCanvas
   readonly property real barWattsWidth: wattsMetrics.advanceWidth
   readonly property real barPercentWidth: percentMetrics.advanceWidth
   readonly property real barContentWidth: {
@@ -264,6 +265,11 @@ BarWidget {
     if (url.indexOf("file://") === 0) url = url.substring(7)
     try { return decodeURIComponent(url) } catch (e) { return url }
   }
+  readonly property string statusScript: {
+    var url = String(Qt.resolvedUrl("scripts/status.sh"))
+    if (url.indexOf("file://") === 0) url = url.substring(7)
+    try { return decodeURIComponent(url) } catch (e) { return url }
+  }
   readonly property string batteryRateScript: {
     var url = String(Qt.resolvedUrl("scripts/battery-rate.sh"))
     if (url.indexOf("file://") === 0) url = url.substring(7)
@@ -383,6 +389,19 @@ BarWidget {
         root.pendingLimitInitialized = true
       }
     }
+  }
+
+  function refreshStatus() {
+    if (statusProc.running) return
+    statusProc.running = true
+  }
+
+  function applyStatus(raw) {
+    var next = root.parseTabbed(raw)
+    if (Object.keys(next).length === 0) return
+    var merged = Object.assign({}, root.statsInfo)
+    for (var key in next) merged[key] = next[key]
+    root.statsInfo = merged
   }
 
   function defaultPowerConfig() {
@@ -605,6 +624,7 @@ BarWidget {
     if (!root.barElementVisible(element)) return 0
     if (element === "watts") return root.barWattsWidth + root.barWattsGap
     if (element === "percentage") return root.barPercentWidth
+    if (element === "gpu") return root.vertical ? root.barSize : root.gpuIconSlotWidth
     return root.vertical ? root.barSize : Style.bar.iconSlot
   }
 
@@ -646,6 +666,14 @@ BarWidget {
       case "quiet": return "󰌪"
       case "performance": return "󰓅"
       default: return "󰊚"
+    }
+  }
+
+  function gpuModeBarIcon(mode) {
+    switch (mode) {
+      case "quiet": return "󰈐"
+      case "performance": return "󱓞"
+      default: return "󰢮"
     }
   }
 
@@ -953,7 +981,7 @@ BarWidget {
 
     BarIconButton {
       bar: root.bar
-      text: "󰢮"
+      text: root.gpuModeBarIcon(root.gpuMode)
       labelText: ""
       foreground: root.gpuIconColor
       tooltipText: strings.t("gpu.barTooltip").arg(root.gpuModeLabel(root.gpuMode))
@@ -1090,6 +1118,26 @@ BarWidget {
       waitForEnd: true
       onStreamFinished: root.applyStats(text)
     }
+  }
+
+  Process {
+    id: statusProc
+    command: ["bash", root.statusScript]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.applyStatus(text)
+    }
+  }
+
+  // Feeds the GPU/Turbo icons while the popup is closed; the full telemetry
+  // timer takes over when it is open.
+  Timer {
+    id: statusTimer
+    interval: root.sensorInterval * 1000
+    repeat: true
+    triggeredOnStart: true
+    running: !root.opened && (root.showGpuIcon || root.showTurboIcon)
+    onTriggered: root.refreshStatus()
   }
 
   // Feeds the GPU/CPU tabs and the duplicated controls in Overview while the

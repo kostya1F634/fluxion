@@ -111,8 +111,9 @@ flow. The settings tab toggles two independent bar labels:
 - **Battery percentage** — `79%` beside the TLP icon.
 - **Power draw** — `−7.4 W` while discharging and `+15.2 W` while charging,
   `0 W` at a full battery or at the configured charge threshold (80%, 100%).
-- **GPU mode icon** — a graphics-card glyph coloured by the current GPU mode
-  (quiet muted, balanced normal, performance accent); left click opens GPU.
+- **GPU mode icon** — a fan for quiet, a graphics card for balanced, and a
+  rocket for performance, coloured by the mode (quiet muted, balanced normal,
+  performance accent); left click opens GPU.
 - **Turbo Boost icon** — a lightning bolt when boost is on, a crossed bolt when
   off; left click opens CPU.
 
