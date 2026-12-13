@@ -1,7 +1,8 @@
 #!/bin/bash
-# One-time root setup for the Fluxion Advanced tab.
-# Installs our helper scripts and polkit actions, removes the old Omarchy
-# Power Manager backend if it is still present, and applies the settings.
+# Root setup and removal for the Fluxion Advanced tab.
+# Installs the helper scripts and polkit actions, removes the old Omarchy Power
+# Manager backend if present, and applies the settings. `--uninstall` removes
+# the Fluxion backend while keeping the user config.
 set -euo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -16,6 +17,30 @@ UDEV_DIR="/etc/udev/rules.d"
 LOGIND_DIR="/etc/systemd/logind.conf.d"
 SLEEP_DIR="/etc/systemd/sleep.conf.d"
 TMPFILES="/etc/tmpfiles.d/fluxion-battery-limiter.conf"
+
+if [ "${1:-}" = "--uninstall" ] || [ "${1:-}" = "--remove" ]; then
+  # Give the platform profile and CPU boost back to TLP before the helper that
+  # knows how to restore them is removed.
+  if [ -x "$LIBEXEC/tlp-ownership" ]; then
+    "$LIBEXEC/tlp-ownership" --follow >/dev/null 2>&1 || true
+  fi
+  rm -f "$UDEV_DIR/90-fluxion.rules" \
+    "$UDEV_DIR/90-kostya-tlp-power.rules" \
+    "$POLICY_DIR/io.github.kostya1f634.fluxion.policy" \
+    "$POLICY_DIR/io.github.kostya.fluxion.policy" \
+    "$POLICY_DIR/io.github.kostya.tlp-power.policy" \
+    "$LOGIND_DIR/90-fluxion.conf" \
+    "$LOGIND_DIR/90-kostya-tlp-power.conf" \
+    "$SLEEP_DIR/90-fluxion.conf" \
+    "$SLEEP_DIR/90-kostya-tlp-power.conf" \
+    "$TMPFILES" \
+    "/etc/tmpfiles.d/kostya-tlp-power-battery-limiter.conf"
+  rm -rf "$LIBEXEC" "/usr/local/libexec/kostya-tlp-power"
+  command -v udevadm >/dev/null 2>&1 && udevadm control --reload-rules 2>/dev/null || true
+  systemctl kill -s HUP systemd-logind >/dev/null 2>&1 || true
+  echo "Removed the Fluxion backend."
+  exit 0
+fi
 
 install -d -m 755 "$LIBEXEC"
 install -m 755 "$HERE/apply" "$LIBEXEC/apply"

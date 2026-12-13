@@ -104,11 +104,11 @@ Do not use an `omarchy.*` id for a third-party plugin.
 ### Static checker limitations
 
 The hosted marketplace check runs in a browser and inspects a capped set of
-files: this repository has one QML entry (`Fluxion.qml`), while the runtime
-shell scripts and backend helpers exceed the browser scan cap. A
-**Partial repository scan** message is therefore expected and is not a failed
-check. The hosted check is not a runtime test or a security audit; the local
-commands below are authoritative for full coverage.
+files. This repository keeps the shell surface small: one QML entry
+(`Fluxion.qml`), four `.sh` scripts, and four extensionless backend helpers.
+If the hosted checker still reports a **Partial repository scan**, treat it as
+an advisory, not a failed check: the hosted check is not a runtime test or a
+security audit. Run the local commands below for full coverage.
 
 ## PluginBarApi boundaries
 
@@ -164,14 +164,12 @@ for f in "$PLUGIN_DIR"/scripts/*.sh \
          "$PLUGIN_DIR"/backend/install.sh \
          "$PLUGIN_DIR"/backend/limit \
          "$PLUGIN_DIR"/backend/profile-switch \
-         "$PLUGIN_DIR"/backend/tlp-ownership \
-         "$PLUGIN_DIR"/backend/uninstall.sh; do
+         "$PLUGIN_DIR"/backend/tlp-ownership; do
   bash -n "$f"
 done
 command -v shellcheck >/dev/null 2>&1 && shellcheck "$PLUGIN_DIR"/scripts/*.sh "$PLUGIN_DIR"/backend/apply \
   "$PLUGIN_DIR"/backend/install.sh "$PLUGIN_DIR"/backend/limit \
-  "$PLUGIN_DIR"/backend/profile-switch "$PLUGIN_DIR"/backend/tlp-ownership \
-  "$PLUGIN_DIR"/backend/uninstall.sh
+  "$PLUGIN_DIR"/backend/profile-switch "$PLUGIN_DIR"/backend/tlp-ownership
 
 omarchy-shell shell rescanPlugins
 omarchy plugin list --json | jq '.[] | select(.id == "io.github.kostya1f634.fluxion")'

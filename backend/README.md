@@ -30,7 +30,7 @@ installed so the switch can be turned back on.
 ## Uninstall
 
 ```bash
-sudo ~/.config/omarchy/plugins/io.github.kostya1f634.fluxion/backend/uninstall.sh
+sudo ~/.config/omarchy/plugins/io.github.kostya1f634.fluxion/backend/install.sh --uninstall
 ```
 
 The script restores TLP's ownership of the platform profile and CPU boost,

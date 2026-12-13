@@ -105,7 +105,7 @@ The backend switch only installs or removes the hooks. Advanced settings stay
 editable while it is off: Apply writes the config without authentication, and
 the saved values take effect when the backend is turned back on. Turning the
 switch off keeps the helpers and the polkit policy installed so it can be turned
-on again. To remove the backend completely, use `backend/uninstall.sh` (see
+on again. To remove the backend completely, use `backend/install.sh --uninstall` (see
 Uninstall).
 
 The backend is installed by `backend/install.sh` (see Install below). It is
@@ -285,7 +285,7 @@ Omarchy Power Manager and pre-rename `kostya.tlp-power` backends. It also hands
 the platform profile and CPU boost back to TLP before removing the helper.
 
 ```bash
-sudo ~/.config/omarchy/plugins/io.github.kostya1f634.fluxion/backend/uninstall.sh
+sudo ~/.config/omarchy/plugins/io.github.kostya1f634.fluxion/backend/install.sh --uninstall
 ```
 
 The user config `~/.config/fluxion.json` and the TLP backup

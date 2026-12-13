@@ -325,11 +325,6 @@ BarWidget {
     if (url.indexOf("file://") === 0) url = url.substring(7)
     try { return decodeURIComponent(url) } catch (e) { return url }
   }
-  readonly property string statusScript: {
-    var url = String(Qt.resolvedUrl("scripts/status.sh"))
-    if (url.indexOf("file://") === 0) url = url.substring(7)
-    try { return decodeURIComponent(url) } catch (e) { return url }
-  }
   readonly property string batteryRateScript: {
     var url = String(Qt.resolvedUrl("scripts/battery-rate.sh"))
     if (url.indexOf("file://") === 0) url = url.substring(7)
@@ -1384,7 +1379,7 @@ BarWidget {
 
   Process {
     id: statusProc
-    command: ["bash", root.statusScript]
+    command: ["bash", root.statsScript, "status"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.applyStatus(text)
