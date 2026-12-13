@@ -99,7 +99,10 @@ directions ask for authentication.
 
 The backend switch only installs or removes the hooks. Advanced settings stay
 editable while it is off: Apply writes the config without authentication, and
-the saved values take effect when the backend is turned back on.
+the saved values take effect when the backend is turned back on. Turning the
+switch off keeps the helpers and the polkit policy installed so it can be turned
+on again. To remove the backend completely, use `backend/uninstall.sh` (see
+Uninstall).
 
 The backend is installed by `backend/install.sh` (see Install below). It is
 independent of the old Omarchy Power Manager plugin; the installer also removes
@@ -268,10 +271,29 @@ asusctl profile get
 
 ## Uninstall
 
+### Remove the backend
+
+Remove the root-owned backend first. The script removes the udev/logind/sleep
+hooks, the polkit policy, the installed helpers, and leftover files from the old
+Omarchy Power Manager and pre-rename `kostya.tlp-power` backends. It also hands
+the platform profile and CPU boost back to TLP before removing the helper.
+
+```bash
+sudo ~/.config/omarchy/plugins/fluxion/backend/uninstall.sh
+```
+
+The user config `~/.config/fluxion.json` and the TLP backup
+`/etc/tlp.conf.before-fluxion` are kept.
+
+### Remove the widget
+
 ```bash
 omarchy plugin disable fluxion
 omarchy plugin remove fluxion
 ```
+
+Delete `~/.config/fluxion.json` manually if you also want to drop the saved
+settings.
 
 ## License
 

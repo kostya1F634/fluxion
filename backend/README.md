@@ -32,3 +32,8 @@ installed so the switch can be turned back on.
 ```bash
 sudo ~/.config/omarchy/plugins/fluxion/backend/uninstall.sh
 ```
+
+The script restores TLP's ownership of the platform profile and CPU boost,
+removes the hooks, policy, and installed helpers, and also cleans up the old
+pre-rename backend files. The user config and `/etc/tlp.conf.before-fluxion`
+are kept.

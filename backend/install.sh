@@ -24,6 +24,12 @@ install -m 755 "$HERE/limit" "$LIBEXEC/limit"
 install -m 755 "$HERE/tlp-ownership" "$LIBEXEC/tlp-ownership"
 install -m 644 "$HERE/io.github.kostya.fluxion.policy" "$POLICY_DIR/io.github.kostya.fluxion.policy"
 
+# Carry over the pre-rename TLP backup so follow mode can restore the same
+# original TLP values after the rename.
+if [ -f /etc/tlp.conf.before-kostya-tlp-power ] && [ ! -f /etc/tlp.conf.before-fluxion ]; then
+  cp -a /etc/tlp.conf.before-kostya-tlp-power /etc/tlp.conf.before-fluxion
+fi
+
 # Remove the backend left by the old Omarchy Power Manager plugin and by the
 # pre-rename Fluxion plugin.
 rm -f "$UDEV_DIR/90-omarchy-power-manager.rules" \

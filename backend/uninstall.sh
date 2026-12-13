@@ -7,6 +7,12 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 
+# Give the platform profile and CPU boost back to TLP before the helper that
+# knows how to restore them is removed.
+if [ -x /usr/local/libexec/fluxion/tlp-ownership ]; then
+  /usr/local/libexec/fluxion/tlp-ownership --follow >/dev/null 2>&1 || true
+fi
+
 rm -f /etc/udev/rules.d/90-fluxion.rules \
   /etc/udev/rules.d/90-kostya-tlp-power.rules \
   /usr/share/polkit-1/actions/io.github.kostya.fluxion.policy \
