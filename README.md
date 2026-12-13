@@ -93,6 +93,20 @@ The backend is installed by `backend/install.sh` (see Install below). It is
 independent of the old Omarchy Power Manager plugin; the installer also removes
 the backend and udev/logind files left by that plugin.
 
+### GPU and Turbo ownership
+
+TLP applies its own `PLATFORM_PROFILE_ON_*` and `CPU_BOOST_ON_*` values on every
+profile switch. Those values are why a manually selected GPU mode or Turbo
+Boost used to snap back after a while. `backend/install.sh`, and enabling the
+backend later, run `backend/tlp-ownership`, which empties those six values in
+`/etc/tlp.conf` and keeps the original at
+`/etc/tlp.conf.before-kostya-tlp-power`. TLP then leaves the platform profile
+and CPU boost alone, so the GPU and Turbo controls in this widget own them.
+
+Disabling the plugin backend does not restore TLP ownership, because the manual
+GPU and Turbo controls remain available. To return the system to TLP's own
+profile handling, restore the backup over `/etc/tlp.conf` and run `tlp start`.
+
 ### Diag.
 
 The Diag. tab checks the pieces hibernation needs and shows whether the system

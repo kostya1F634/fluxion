@@ -93,9 +93,20 @@ if [ "$ENABLED" = "true" ]; then
 
   if command -v tlpctl >/dev/null 2>&1; then
     if [ -n "$ACTIVE_USER" ] && [ "$(id -u)" -eq 0 ]; then
-      runuser -u "$ACTIVE_USER" -- tlpctl set "$NEW_PROF" >/dev/null 2>&1 || true
+      CURRENT_PROF=$(runuser -u "$ACTIVE_USER" -- tlpctl get 2>/dev/null || true)
     else
-      tlpctl set "$NEW_PROF" >/dev/null 2>&1 || true
+      CURRENT_PROF=$(tlpctl get 2>/dev/null || true)
+    fi
+    CURRENT_PROF=$(printf '%s' "$CURRENT_PROF" | tr -d '[:space:]')
+    # A battery capacity uevent fires often. Calling tlpctl set with the profile
+    # already active still makes TLP reapply every per-profile setting, so only
+    # switch when the profile actually differs.
+    if [ "$CURRENT_PROF" != "$NEW_PROF" ]; then
+      if [ -n "$ACTIVE_USER" ] && [ "$(id -u)" -eq 0 ]; then
+        runuser -u "$ACTIVE_USER" -- tlpctl set "$NEW_PROF" >/dev/null 2>&1 || true
+      else
+        tlpctl set "$NEW_PROF" >/dev/null 2>&1 || true
+      fi
     fi
   fi
 

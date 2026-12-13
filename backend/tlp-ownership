@@ -1,0 +1,46 @@
+#!/bin/bash
+# TLP and this widget both expose the ASUS platform profile and CPU Turbo
+# Boost. TLP applies its own per-profile values on every profile switch, which
+# silently reverts the GPU and Turbo choices made in the widget. Emptying these
+# six settings makes TLP leave both alone; the widget owns them from then on.
+set -euo pipefail
+
+CONF=/etc/tlp.conf
+BAK=/etc/tlp.conf.before-kostya-tlp-power
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo "tlp-ownership: must be run as root" >&2
+  exit 1
+fi
+[ -f "$CONF" ] || exit 0
+
+keys=(
+  CPU_BOOST_ON_AC CPU_BOOST_ON_BAT CPU_BOOST_ON_SAV
+  PLATFORM_PROFILE_ON_AC PLATFORM_PROFILE_ON_BAT PLATFORM_PROFILE_ON_SAV
+)
+
+needs_change=false
+for key in "${keys[@]}"; do
+  if grep -qE "^${key}=.+" "$CONF"; then
+    needs_change=true
+  elif ! grep -qE "^${key}=" "$CONF"; then
+    # An explicit empty value is needed to override TLP's built-in default.
+    needs_change=true
+  fi
+done
+
+if [ "$needs_change" = false ]; then
+  exit 0
+fi
+
+if [ ! -f "$BAK" ]; then
+  cp -a "$CONF" "$BAK"
+fi
+
+for key in "${keys[@]}"; do
+  if grep -qE "^${key}=" "$CONF"; then
+    sed -i -E "s/^${key}=.*/${key}=/" "$CONF"
+  else
+    printf '%s=\n' "$key" >> "$CONF"
+  fi
+done
