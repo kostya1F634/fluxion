@@ -254,11 +254,20 @@ BarWidget {
     && root.hibernateResume && root.hibernateInitramfs && root.hibernateService
   readonly property string swapText: {
     var swap = Number(root.statsInfo.swap_total_kb)
+    var all = Number(root.statsInfo.swap_all_kb)
     var mem = Number(root.statsInfo.mem_total_kb)
     if (!isFinite(swap) || swap <= 0) return "—"
-    var swapGib = Commons.I18n.formatNumber(swap / 1048576, 1)
-    if (!isFinite(mem) || mem <= 0) return swapGib + " GiB"
-    return swapGib + " / " + Commons.I18n.formatNumber(mem / 1048576, 1) + " GiB"
+    var swapText = Commons.I18n.formatNumber(swap / 1048576, 2) + " GiB"
+    var memText = isFinite(mem) && mem > 0
+      ? Commons.I18n.formatNumber(mem / 1048576, 2) + " GiB"
+      : "—"
+    if (isFinite(all) && all > swap + 1024) {
+      return strings.t("diag.swapDetail")
+        .arg(swapText)
+        .arg(Commons.I18n.formatNumber(all / 1048576, 2) + " GiB")
+        .arg(memText)
+    }
+    return strings.t("diag.swapDetailPlain").arg(swapText).arg(memText)
   }
   readonly property string statsScript: {
     var url = String(Qt.resolvedUrl("scripts/stats.sh"))
@@ -2177,7 +2186,7 @@ BarWidget {
       // ---------- Settings ----------
       Column {
         width: parent.width
-        spacing: Style.space(8)
+        spacing: Style.space(4)
         visible: root.currentTab === "settings"
 
         PanelSectionHeader {
@@ -2250,7 +2259,7 @@ BarWidget {
               text: Commons.I18n.formatNumber(Number(modelData), Number(modelData) < 1 ? 1 : 0) + "s"
               fontSize: Style.font.bodySmall
               horizontalPadding: Style.space(3)
-              verticalPadding: Style.space(4)
+              verticalPadding: Style.space(2)
               bordered: true
               active: Math.abs(root.sensorInterval - Number(modelData)) < 0.001
               foreground: root.foreground
@@ -2287,7 +2296,7 @@ BarWidget {
               required property string modelData
               required property int index
               width: parent.width
-              height: Style.space(30)
+              height: Style.space(26)
 
               Text {
                 id: orderLabel
@@ -2309,7 +2318,7 @@ BarWidget {
                 spacing: Style.space(2)
 
                 Button {
-                  width: Style.space(30)
+                  width: Style.space(26)
                   text: "←"
                   fontSize: Style.font.body
                   horizontalPadding: Style.space(2)
@@ -2322,7 +2331,7 @@ BarWidget {
                   onClicked: root.moveBarElement(index, -1)
                 }
                 Button {
-                  width: Style.space(30)
+                  width: Style.space(26)
                   text: "→"
                   fontSize: Style.font.body
                   horizontalPadding: Style.space(2)

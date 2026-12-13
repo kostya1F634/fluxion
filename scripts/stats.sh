@@ -87,8 +87,10 @@ model=$(awk -F': ' '/^model name/ { print $2; exit }' /proc/cpuinfo)
 
 mem_kb=$(awk '/MemTotal/ { print $2; exit }' /proc/meminfo 2>/dev/null)
 swap_kb=$(awk 'NR > 1 && $1 !~ /zram/ { sum += $3 } END { printf "%d", sum + 0 }' /proc/swaps 2>/dev/null)
+swap_all_kb=$(awk 'NR > 1 { sum += $3 } END { printf "%d", sum + 0 }' /proc/swaps 2>/dev/null)
 [ -n "$mem_kb" ] && printf 'mem_total_kb\t%s\n' "$mem_kb"
 printf 'swap_total_kb\t%s\n' "${swap_kb:-0}"
+printf 'swap_all_kb\t%s\n' "${swap_all_kb:-0}"
 if [ "${swap_kb:-0}" -ge "${mem_kb:-0}" ] && [ "${mem_kb:-0}" -gt 0 ]; then
   printf 'hibernate_swap_ok\t1\n'
 else

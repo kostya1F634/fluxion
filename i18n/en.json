@@ -110,6 +110,8 @@
   "diag.s4Ok": "Available in /sys/power/state",
   "diag.s4No": "Not available in /sys/power/state",
   "diag.swap": "Swap",
+  "diag.swapDetail": "%1 disk · %2 total (with zram) · RAM %3",
+  "diag.swapDetailPlain": "%1 · RAM %2",
   "diag.resume": "Resume kernel argument",
   "diag.resumeOk": "Configured",
   "diag.resumeNo": "Missing in kernel cmdline",

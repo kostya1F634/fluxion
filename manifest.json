@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "kostya.tlp-power",
   "name": "TLP Power Mode",
-  "version": "1.9.0",
+  "version": "1.9.1",
   "author": "kostya",
   "description": "TLP power profiles, battery monitor, AMD GPU modes, and CPU/GPU telemetry from the bar",
   "license": "MIT",
