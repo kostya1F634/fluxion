@@ -1,12 +1,23 @@
 #!/bin/bash
 # TLP and this widget both expose the ASUS platform profile and CPU Turbo
-# Boost. TLP applies its own per-profile values on every profile switch, which
-# silently reverts the GPU and Turbo choices made in the widget. Emptying these
-# six settings makes TLP leave both alone; the widget owns them from then on.
+# Boost. In separate mode the widget owns them: these six TLP settings are
+# emptied so a TLP profile switch cannot revert a manual GPU or Turbo choice.
+# In follow mode TLP owns them again: its original per-profile values (or the
+# stock defaults when there is no backup) are restored.
 set -euo pipefail
 
 CONF=/etc/tlp.conf
 BAK=/etc/tlp.conf.before-kostya-tlp-power
+
+mode=separate
+case "${1:-}" in
+  ""|--separate) mode=separate ;;
+  --follow) mode=follow ;;
+  *)
+    echo "Usage: tlp-ownership [--separate|--follow]" >&2
+    exit 2
+    ;;
+esac
 
 if [ "$(id -u)" -ne 0 ]; then
   echo "tlp-ownership: must be run as root" >&2
@@ -19,28 +30,51 @@ keys=(
   PLATFORM_PROFILE_ON_AC PLATFORM_PROFILE_ON_BAT PLATFORM_PROFILE_ON_SAV
 )
 
-needs_change=false
-for key in "${keys[@]}"; do
-  if grep -qE "^${key}=.+" "$CONF"; then
-    needs_change=true
-  elif ! grep -qE "^${key}=" "$CONF"; then
-    # An explicit empty value is needed to override TLP's built-in default.
-    needs_change=true
+declare -A stock=(
+  [CPU_BOOST_ON_AC]=1
+  [CPU_BOOST_ON_BAT]=1
+  [CPU_BOOST_ON_SAV]=0
+  [PLATFORM_PROFILE_ON_AC]=performance
+  [PLATFORM_PROFILE_ON_BAT]=balanced
+  [PLATFORM_PROFILE_ON_SAV]=quiet
+)
+declare -A desired=()
+
+original_value() { # $1: key, $2: stock fallback
+  local value=""
+  if [ -f "$BAK" ]; then
+    value=$(sed -n -E "s/^$1=([^#]*).*/\1/p" "$BAK" | tail -n 1 | sed -E 's/[[:space:]]+$//')
   fi
-done
+  [ -n "$value" ] || value=$2
+  printf '%s' "$value"
+}
 
-if [ "$needs_change" = false ]; then
-  exit 0
+if [ "$mode" = follow ]; then
+  for key in "${keys[@]}"; do
+    desired[$key]=$(original_value "$key" "${stock[$key]}")
+  done
+else
+  for key in "${keys[@]}"; do
+    desired[$key]=""
+  done
+  # Keep a copy of TLP's last real values the first time we take ownership.
+  if [ ! -f "$BAK" ] && grep -qE '^(CPU_BOOST_ON_(AC|BAT|SAV)|PLATFORM_PROFILE_ON_(AC|BAT|SAV))=.+' "$CONF"; then
+    cp -a "$CONF" "$BAK"
+  fi
 fi
 
-if [ ! -f "$BAK" ]; then
-  cp -a "$CONF" "$BAK"
-fi
-
+before=$(sha256sum "$CONF" | awk '{print $1}')
 for key in "${keys[@]}"; do
   if grep -qE "^${key}=" "$CONF"; then
-    sed -i -E "s/^${key}=.*/${key}=/" "$CONF"
+    sed -i -E "s/^${key}=.*/${key}=${desired[$key]}/" "$CONF"
   else
-    printf '%s=\n' "$key" >> "$CONF"
+    printf '%s=%s\n' "$key" "${desired[$key]}" >> "$CONF"
   fi
 done
+after=$(sha256sum "$CONF" | awk '{print $1}')
+
+# Switching to follow must take effect at once, without waiting for the next
+# TLP profile change. Separate mode leaves the current hardware state alone.
+if [ "$before" != "$after" ] && [ "$mode" = follow ]; then
+  tlp start >/dev/null 2>&1 || true
+fi

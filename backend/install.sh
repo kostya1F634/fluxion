@@ -64,10 +64,8 @@ for battery in /sys/class/power_supply/BAT*; do
   break
 done
 
-# Install our udev rule and apply the current state. TLP must leave the
-# platform profile and CPU boost alone: the widget's GPU and Turbo controls own
-# them, and TLP would otherwise restore its per-profile values.
-"$LIBEXEC/tlp-ownership"
+# Install our udev rule and apply the current state. apply also decides whether
+# TLP or the widget owns the platform profile and CPU boost.
 "$LIBEXEC/apply" "$config" >/dev/null
 command -v udevadm >/dev/null 2>&1 && udevadm control --reload-rules 2>/dev/null || true
 systemctl kill -s HUP systemd-logind >/dev/null 2>&1 || true

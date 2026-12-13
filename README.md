@@ -97,15 +97,24 @@ the backend and udev/logind files left by that plugin.
 
 TLP applies its own `PLATFORM_PROFILE_ON_*` and `CPU_BOOST_ON_*` values on every
 profile switch. Those values are why a manually selected GPU mode or Turbo
-Boost used to snap back after a while. `backend/install.sh`, and enabling the
-backend later, run `backend/tlp-ownership`, which empties those six values in
-`/etc/tlp.conf` and keeps the original at
-`/etc/tlp.conf.before-kostya-tlp-power`. TLP then leaves the platform profile
-and CPU boost alone, so the GPU and Turbo controls in this widget own them.
+Boost used to snap back after a while. **Advanced → GPU and Turbo follow the
+TLP profile** chooses who owns them:
 
-Disabling the plugin backend does not restore TLP ownership, because the manual
-GPU and Turbo controls remain available. To return the system to TLP's own
-profile handling, restore the backup over `/etc/tlp.conf` and run `tlp start`.
+- **Off (separate, default):** `backend/tlp-ownership` empties those six values
+  in `/etc/tlp.conf`, so TLP leaves the platform profile and CPU boost alone.
+  The GPU and Turbo controls stay exactly as set.
+- **On (automatic):** the helper restores TLP's original values from
+  `/etc/tlp.conf.before-kostya-tlp-power` (or the stock defaults when there is
+  no backup) and runs `tlp start`. A TLP profile switch then applies TLP's own
+  GPU mode and Turbo Boost again. The manual GPU and Turbo controls become
+  read-only while this is on.
+
+The installer and the applier both call the helper with the configured mode, so
+the choice survives reinstalls and backend toggles. Disabling the plugin
+backend leaves the current ownership mode in place, because the manual GPU and
+Turbo controls remain available. To return completely to TLP's own handling,
+turn the setting off, restore the backup over `/etc/tlp.conf`, and run
+`tlp start`.
 
 ### Diag.
 
@@ -208,6 +217,10 @@ One-time root setup for Advanced (also removes the old Power Manager backend):
 ```bash
 sudo ~/.config/omarchy/plugins/kostya.tlp-power/backend/install.sh
 ```
+
+Rerun this command after updating the plugin's backend files, so
+`/usr/local/libexec/kostya-tlp-power/` matches the widget (including the GPU and
+Turbo ownership mode).
 
 Then enable the widget:
 

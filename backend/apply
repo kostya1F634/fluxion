@@ -49,7 +49,8 @@ UDEV
 command -v udevadm >/dev/null 2>&1 && udevadm control --reload-rules 2>/dev/null || true
 
 if [ -x "$DIR/tlp-ownership" ]; then
-  "$DIR/tlp-ownership" >/dev/null 2>&1 || true
+  FOLLOW_TLP=$(jq -r 'if .gpuFollowTlp == true then "follow" else "separate" end' "$CONFIG_FILE")
+  "$DIR/tlp-ownership" "--$FOLLOW_TLP" >/dev/null 2>&1 || true
 fi
 
 if [ -x "$DIR/profile-switch" ]; then

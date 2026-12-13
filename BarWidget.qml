@@ -79,6 +79,7 @@ BarWidget {
   readonly property bool backendEnabled: root.displayOptions.backendEnabled !== false
   readonly property var sensorIntervalValues: [0.1, 0.2, 0.5, 1, 2, 5, 10]
   readonly property bool advancedUsable: root.powerConfigLoaded && !root.configBusy && root.backendEnabled
+  readonly property bool gpuFollowTlp: root.powerConfig.gpuFollowTlp === true
   readonly property real barSpacing: Style.space(4)
   readonly property real barWattsGap: Style.space(3)
   readonly property real gpuIconSlotWidth: Style.bar.iconCanvas
@@ -450,6 +451,7 @@ BarWidget {
       version: 1,
       enabled: true,
       sleepManagement: false,
+      gpuFollowTlp: false,
       batteryThreshold: 30,
       profiles: { ac: "balanced", batteryHigh: "power-saver", batteryLow: "power-saver" },
       brightness: { auto: false, ac: 80, batteryHigh: 50, batteryLow: 30 },
@@ -735,6 +737,7 @@ BarWidget {
   }
 
   function setGpuMode(mode) {
+    if (root.gpuFollowTlp) return
     if (!root.gpuModesAvailable || root.gpuSwitching) return
     if (root.gpuModes.indexOf(String(mode)) === -1) return
     root.gpuSwitchFailed = false
@@ -760,6 +763,7 @@ BarWidget {
   }
 
   function toggleBoost() {
+    if (root.gpuFollowTlp) return
     if (!root.boostAvailable || root.boostBusy) return
     root.boostFailed = false
     root.boostBusy = true
@@ -1459,7 +1463,7 @@ BarWidget {
               selected: root.gpuMode === modelData
               foreground: root.foreground
               fontFamily: root.fontFamily
-              enabled: root.gpuModesAvailable && !root.gpuSwitching
+              enabled: root.gpuModesAvailable && !root.gpuSwitching && !root.gpuFollowTlp
               onClicked: root.setGpuMode(modelData)
             }
           }
@@ -1491,11 +1495,22 @@ BarWidget {
           width: parent.width
           label: strings.t("cpu.turbo")
           checked: root.boostEnabled
-          enabled: root.boostAvailable && !root.boostBusy
+          enabled: root.boostAvailable && !root.boostBusy && !root.gpuFollowTlp
           opacity: enabled ? 1 : 0.55
           foreground: root.foreground
           fontFamily: root.fontFamily
           onClicked: root.toggleBoost()
+        }
+
+        Text {
+          width: parent.width
+          visible: root.gpuFollowTlp
+          textFormat: Text.PlainText
+          text: strings.t("gpu.followHint")
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
         }
 
         Text {
@@ -1657,10 +1672,21 @@ BarWidget {
               selected: root.gpuMode === modelData
               foreground: root.foreground
               fontFamily: root.fontFamily
-              enabled: root.gpuModesAvailable && !root.gpuSwitching
+              enabled: root.gpuModesAvailable && !root.gpuSwitching && !root.gpuFollowTlp
               onClicked: root.setGpuMode(modelData)
             }
           }
+        }
+
+        Text {
+          width: parent.width
+          visible: root.gpuFollowTlp
+          textFormat: Text.PlainText
+          text: strings.t("gpu.followHint")
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
         }
 
         Text {
@@ -1720,7 +1746,7 @@ BarWidget {
           label: strings.t("cpu.turbo")
           description: strings.t("cpu.turboHint")
           checked: root.boostEnabled
-          enabled: root.boostAvailable && !root.boostBusy
+          enabled: root.boostAvailable && !root.boostBusy && !root.gpuFollowTlp
           opacity: enabled ? 1 : 0.55
           foreground: root.foreground
           fontFamily: root.fontFamily
@@ -1729,9 +1755,20 @@ BarWidget {
 
         Text {
           width: parent.width
-          visible: root.boostAvailable
+          visible: root.boostAvailable && !root.gpuFollowTlp
           textFormat: Text.PlainText
           text: strings.t("cpu.turboAuthHint")
+          color: Qt.darker(root.foreground, 1.4)
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
+        }
+
+        Text {
+          width: parent.width
+          visible: root.gpuFollowTlp
+          textFormat: Text.PlainText
+          text: strings.t("gpu.followHint")
           color: Qt.darker(root.foreground, 1.4)
           font.family: root.fontFamily
           font.pixelSize: Style.font.caption
@@ -1834,6 +1871,18 @@ BarWidget {
           foreground: root.foreground
           fontFamily: root.fontFamily
           onClicked: root.setEdit("enabled", !(root.getEdit("enabled", true) === true))
+        }
+
+        Toggle {
+          width: parent.width
+          label: strings.t("advanced.gpuFollow")
+          description: strings.t("advanced.gpuFollowHint")
+          checked: root.getEdit("gpuFollowTlp", false) === true
+          enabled: root.advancedUsable
+          opacity: enabled ? 1 : 0.55
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onClicked: root.setEdit("gpuFollowTlp", !(root.getEdit("gpuFollowTlp", false) === true))
         }
 
         Toggle {
