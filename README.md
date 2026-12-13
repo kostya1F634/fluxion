@@ -1,7 +1,7 @@
-# TLP Power Mode
+# Fluxion
 
-An Omarchy bar widget for [TLP](https://linrunner.de/tlp/) power profiles,
-battery monitoring, AMD GPU power modes, and CPU/GPU sensors.
+Fluxion is an Omarchy bar widget for [TLP](https://linrunner.de/tlp/) power
+profiles, battery monitoring, AMD GPU power modes, and CPU/GPU sensors.
 
 The bar shows the TLP profile icon, the GPU mode icon, the Turbo Boost icon,
 and optionally the watt and battery labels. The default order is **TLP mode,

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Removes the TLP Power Mode backend. The user config is kept.
+# Removes the Fluxion backend. The user config is kept.
 set -euo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then
@@ -15,4 +15,4 @@ rm -f /etc/udev/rules.d/90-kostya-tlp-power.rules \
 rm -rf /usr/local/libexec/kostya-tlp-power
 command -v udevadm >/dev/null 2>&1 && udevadm control --reload-rules 2>/dev/null || true
 systemctl kill -s HUP systemd-logind >/dev/null 2>&1 || true
-echo "Removed the TLP Power Mode backend."
+echo "Removed the Fluxion backend."

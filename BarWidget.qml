@@ -1050,7 +1050,7 @@ BarWidget {
   function notifyFailure() {
     Quickshell.execDetached([
       "omarchy-notification-send",
-      "--app-name", "TLP Power Mode",
+      "--app-name", "Fluxion",
       "-u", "normal",
       "-g", "󰅚",
       strings.t("tlp.title"),
@@ -1583,10 +1583,19 @@ BarWidget {
 
         QQC.ScrollBar.horizontal: QQC.ScrollBar { policy: QQC.ScrollBar.AsNeeded }
 
-        WheelHandler {
+        // A MouseArea on top of the chips receives the wheel before the
+        // popup's vertical Flickable. acceptedButtons: NoButton lets clicks and
+        // hover pass through to the tabs below.
+        MouseArea {
+          width: parent.width
+          height: tabs.implicitHeight
+          y: 0
+          acceptedButtons: Qt.NoButton
           onWheel: function(event) {
             if (tabsFlick.contentWidth <= tabsFlick.width) return
-            var delta = event.angleDelta.x !== 0 ? event.angleDelta.x : event.angleDelta.y
+            var delta = event.angleDelta.y !== 0
+              ? event.angleDelta.y / 120 * Style.space(60)
+              : (event.pixelDelta.x !== 0 ? event.pixelDelta.x : event.pixelDelta.y)
             if (delta === 0) return
             tabsFlick.contentX = Math.max(0, Math.min(tabsFlick.contentWidth - tabsFlick.width,
               tabsFlick.contentX - delta))

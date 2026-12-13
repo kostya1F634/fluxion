@@ -1,5 +1,5 @@
 #!/bin/sh
-# Read-only telemetry for the TLP Power Mode widget: CPU/GPU temperatures and
+# Read-only telemetry for the Fluxion widget: CPU/GPU temperatures and
 # frequencies, the AMD platform profile (the GPU power modes), and CPU boost.
 # Called once at startup for the capability checks and while the popup is open.
 

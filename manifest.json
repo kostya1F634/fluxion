@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "id": "kostya.tlp-power",
-  "name": "TLP Power Mode",
-  "version": "1.9.8",
+  "name": "Fluxion",
+  "version": "1.9.9",
   "author": "kostya",
   "description": "TLP power profiles, battery monitor, AMD GPU modes, and CPU/GPU telemetry from the bar",
   "license": "MIT",
@@ -13,7 +13,7 @@
     "barWidget": "BarWidget.qml"
   },
   "barWidget": {
-    "displayName": "TLP Power Mode",
+    "displayName": "Fluxion",
     "description": "TLP profiles, battery overview, GPU modes, and CPU/GPU sensors",
     "category": "System",
     "allowMultiple": false,

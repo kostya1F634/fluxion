@@ -1,4 +1,4 @@
-# TLP Power Mode backend
+# Fluxion backend
 
 The Advanced tab needs a small root-owned helper for what an unprivileged
 desktop process cannot do: write the logind idle/lid drop-ins, install the

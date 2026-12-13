@@ -1,5 +1,5 @@
 #!/bin/bash
-# One-time root setup for the TLP Power Mode Advanced tab.
+# One-time root setup for the Fluxion Advanced tab.
 # Installs our helper scripts and polkit actions, removes the old Omarchy
 # Power Manager backend if it is still present, and applies the settings.
 set -euo pipefail
@@ -82,5 +82,5 @@ fi
 command -v udevadm >/dev/null 2>&1 && udevadm control --reload-rules 2>/dev/null || true
 systemctl kill -s HUP systemd-logind >/dev/null 2>&1 || true
 
-echo "Installed the TLP Power Mode backend."
+echo "Installed the Fluxion backend."
 echo "Config: $config"

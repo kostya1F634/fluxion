@@ -3,11 +3,11 @@
  "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
  "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
 <policyconfig>
-  <vendor>TLP Power Mode</vendor>
+  <vendor>Fluxion</vendor>
   <vendor_url>https://omarchy.org</vendor_url>
 
   <action id="io.github.kostya.tlp-power.apply">
-    <description>Apply the TLP Power Mode advanced settings</description>
+    <description>Apply the Fluxion advanced settings</description>
     <message>Authentication is required to apply power profiles, idle and lid settings</message>
     <defaults>
       <allow_any>auth_admin_keep</allow_any>
