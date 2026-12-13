@@ -10,27 +10,33 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-LIBEXEC="/usr/local/libexec/kostya-tlp-power"
+LIBEXEC="/usr/local/libexec/fluxion"
 POLICY_DIR="/usr/share/polkit-1/actions"
 UDEV_DIR="/etc/udev/rules.d"
 LOGIND_DIR="/etc/systemd/logind.conf.d"
 SLEEP_DIR="/etc/systemd/sleep.conf.d"
-TMPFILES="/etc/tmpfiles.d/kostya-tlp-power-battery-limiter.conf"
+TMPFILES="/etc/tmpfiles.d/fluxion-battery-limiter.conf"
 
 install -d -m 755 "$LIBEXEC"
 install -m 755 "$HERE/apply" "$LIBEXEC/apply"
 install -m 755 "$HERE/profile-switch" "$LIBEXEC/profile-switch"
 install -m 755 "$HERE/limit" "$LIBEXEC/limit"
 install -m 755 "$HERE/tlp-ownership" "$LIBEXEC/tlp-ownership"
-install -m 644 "$HERE/io.github.kostya.tlp-power.policy" "$POLICY_DIR/io.github.kostya.tlp-power.policy"
+install -m 644 "$HERE/io.github.kostya.fluxion.policy" "$POLICY_DIR/io.github.kostya.fluxion.policy"
 
-# Remove the backend left by the old Omarchy Power Manager plugin.
+# Remove the backend left by the old Omarchy Power Manager plugin and by the
+# pre-rename Fluxion plugin.
 rm -f "$UDEV_DIR/90-omarchy-power-manager.rules" \
+  "$UDEV_DIR/90-kostya-tlp-power.rules" \
   "$POLICY_DIR/org.omarchy.plugins.power-manager.policy" \
+  "$POLICY_DIR/io.github.kostya.tlp-power.policy" \
   "$LOGIND_DIR/90-power-manager.conf" \
+  "$LOGIND_DIR/90-kostya-tlp-power.conf" \
   "$SLEEP_DIR/90-power-manager.conf" \
-  "/etc/tmpfiles.d/battery-limiter.conf"
-rm -rf "/usr/local/libexec/omarchy-power-manager"
+  "$SLEEP_DIR/90-kostya-tlp-power.conf" \
+  "/etc/tmpfiles.d/battery-limiter.conf" \
+  "/etc/tmpfiles.d/kostya-tlp-power-battery-limiter.conf"
+rm -rf "/usr/local/libexec/omarchy-power-manager" "/usr/local/libexec/kostya-tlp-power"
 
 # Find the invoking user's config.
 uid="${PKEXEC_UID:-${SUDO_UID:-}}"
@@ -40,10 +46,13 @@ if [ -z "$uid" ]; then
 fi
 user=$(id -nu "$uid")
 home=$(getent passwd "$user" | cut -d: -f6)
-config="$home/.config/kostya-tlp-power.json"
+config="$home/.config/fluxion.json"
+old_fluxion_config="$home/.config/kostya-tlp-power.json"
 old_config="$home/.config/onlyvishesh.power-manager.json"
 if [ ! -f "$config" ]; then
-  if [ -f "$old_config" ]; then
+  if [ -f "$old_fluxion_config" ]; then
+    cp "$old_fluxion_config" "$config"
+  elif [ -f "$old_config" ]; then
     cp "$old_config" "$config"
   else
     printf '{}\n' > "$config"
@@ -71,7 +80,7 @@ done
 shell_json="$home/.config/omarchy/shell.json"
 backend_enabled=true
 if [ -f "$shell_json" ]; then
-  value=$(jq -r '[.. | objects | select(.id? == "kostya.tlp-power") | .backendEnabled] | first' "$shell_json" 2>/dev/null || true)
+  value=$(jq -r '[.. | objects | select(.id? == "fluxion") | .backendEnabled] | first' "$shell_json" 2>/dev/null || true)
   [ "$value" = "false" ] && backend_enabled=false
 fi
 if [ "$backend_enabled" = true ]; then

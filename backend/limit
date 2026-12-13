@@ -24,7 +24,7 @@ if [ ! -e "$SYS_PATH/charge_control_end_threshold" ]; then
   exit 1
 fi
 
-TMPFILES="/etc/tmpfiles.d/kostya-tlp-power-battery-limiter.conf"
+TMPFILES="/etc/tmpfiles.d/fluxion-battery-limiter.conf"
 printf '%s\n' "$LIMIT" > "$SYS_PATH/charge_control_end_threshold"
 if [ "$LIMIT" -eq 100 ]; then
   rm -f "$TMPFILES"

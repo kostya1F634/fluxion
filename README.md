@@ -65,8 +65,8 @@ charge limit. Authentication may be requested.
 ### Automatic management
 
 Advanced mirrors Omarchy Power Manager's Advanced tab, but uses its own config
-(`~/.config/kostya-tlp-power.json`) and backend
-(`/usr/local/libexec/kostya-tlp-power/`). **Enable automatic management** means:
+(`~/.config/fluxion.json`) and backend
+(`/usr/local/libexec/fluxion/`). **Enable automatic management** means:
 after Apply, the TLP profile and brightness follow the AC / Battery High /
 Battery Low state. It does not touch sleep or lid behavior. The switch can be
 changed while the backend is off; Apply saves it, and it takes effect when the
@@ -116,7 +116,7 @@ TLP profile** chooses who owns them:
   in `/etc/tlp.conf`, so TLP leaves the platform profile and CPU boost alone.
   The GPU and Turbo controls stay exactly as set.
 - **On (automatic):** the helper restores TLP's original values from
-  `/etc/tlp.conf.before-kostya-tlp-power` (or the stock defaults when there is
+  `/etc/tlp.conf.before-fluxion` (or the stock defaults when there is
   no backup) and runs `tlp start`. A TLP profile switch then applies TLP's own
   GPU mode and Turbo Boost again. The manual GPU and Turbo controls become
   read-only while this is on.
@@ -202,8 +202,8 @@ Settings are stored in the widget's `shell.json` entry, so they can also be set
 from a terminal:
 
 ```bash
-omarchy bar set kostya.tlp-power showPercentage true
-omarchy bar set kostya.tlp-power showWatts true
+omarchy bar set fluxion showPercentage true
+omarchy bar set fluxion showWatts true
 ```
 
 ## Requirements
@@ -211,7 +211,7 @@ omarchy bar set kostya.tlp-power showWatts true
 - TLP 1.11 or newer with `tlp-pd` running for the profile row.
 - `asusctl` with an AMD/ASUS platform profile for the GPU modes.
 - UPower for the battery readings (installed with Omarchy).
-- The plugin backend at `/usr/local/libexec/kostya-tlp-power/` for Advanced and
+- The plugin backend at `/usr/local/libexec/fluxion/` for Advanced and
   its automatic idle/lid management; `backend/install.sh` installs it.
 - `pkexec` for changing CPU Turbo Boost, applying Advanced, the battery limit,
   and turning the plugin backend on or off.
@@ -222,7 +222,7 @@ omarchy bar set kostya.tlp-power showWatts true
 - **Left click** — open the popup.
 - **Right click** — switch to the next TLP profile.
 - **Scroll** — step through the TLP profiles.
-- **IPC** — `omarchy-shell kostya.tlp-power toggle|cycle|refresh|showOverview|showGpu|showCpu|showAdvanced|showDiag|showSettings|gpuQuiet|gpuBalanced|gpuPerformance|toggleBoost|toggleChargeLimit|toggleBackend|togglePercentage|toggleWatts|toggleGpuIcon|toggleTurboIcon|sensorInterval <seconds>|setBarOrder <icon,gpu,turbo,watts,percentage>`.
+- **IPC** — `omarchy-shell fluxion toggle|cycle|refresh|showOverview|showGpu|showCpu|showAdvanced|showDiag|showSettings|gpuQuiet|gpuBalanced|gpuPerformance|toggleBoost|toggleChargeLimit|toggleBackend|togglePercentage|toggleWatts|toggleGpuIcon|toggleTurboIcon|sensorInterval <seconds>|setBarOrder <icon,gpu,turbo,watts,percentage>`.
 
 The active TLP profile is TLP's own, chosen by `tlp-pd`; the widget keeps no
 separate profile setting. The GPU mode is the platform profile, so it follows
@@ -233,19 +233,23 @@ changes made with `asusctl` or `powerprofilesctl` while the popup is open.
 One-time root setup for Advanced (also removes the old Power Manager backend):
 
 ```bash
-sudo ~/.config/omarchy/plugins/kostya.tlp-power/backend/install.sh
+sudo ~/.config/omarchy/plugins/fluxion/backend/install.sh
 ```
 
 Rerun this command after updating the plugin's backend files, so
-`/usr/local/libexec/kostya-tlp-power/` matches the widget (including the GPU and
+`/usr/local/libexec/fluxion/` matches the widget (including the GPU and
 Turbo ownership mode). If the widget backend is off, the installer only
 refreshes the helpers and leaves the udev/logind hooks off.
+
+If you are migrating from the old `kostya.tlp-power` id, this installer also
+removes the old backend files. When `~/.config/fluxion.json` does not exist yet,
+it fills it from the old `kostya-tlp-power.json` config.
 
 Then enable the widget:
 
 ```bash
-omarchy plugin validate ~/.config/omarchy/plugins/kostya.tlp-power
-omarchy plugin enable kostya.tlp-power --section right
+omarchy plugin validate ~/.config/omarchy/plugins/fluxion
+omarchy plugin enable fluxion --section right
 ```
 
 If the TLP row is dimmed, check the daemon:
@@ -265,8 +269,8 @@ asusctl profile get
 ## Uninstall
 
 ```bash
-omarchy plugin disable kostya.tlp-power
-omarchy plugin remove kostya.tlp-power
+omarchy plugin disable fluxion
+omarchy plugin remove fluxion
 ```
 
 ## License

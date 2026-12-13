@@ -7,12 +7,17 @@ if [ "$(id -u)" -ne 0 ]; then
   exit 1
 fi
 
-rm -f /etc/udev/rules.d/90-kostya-tlp-power.rules \
+rm -f /etc/udev/rules.d/90-fluxion.rules \
+  /etc/udev/rules.d/90-kostya-tlp-power.rules \
+  /usr/share/polkit-1/actions/io.github.kostya.fluxion.policy \
   /usr/share/polkit-1/actions/io.github.kostya.tlp-power.policy \
+  /etc/systemd/logind.conf.d/90-fluxion.conf \
   /etc/systemd/logind.conf.d/90-kostya-tlp-power.conf \
+  /etc/systemd/sleep.conf.d/90-fluxion.conf \
   /etc/systemd/sleep.conf.d/90-kostya-tlp-power.conf \
+  /etc/tmpfiles.d/fluxion-battery-limiter.conf \
   /etc/tmpfiles.d/kostya-tlp-power-battery-limiter.conf
-rm -rf /usr/local/libexec/kostya-tlp-power
+rm -rf /usr/local/libexec/fluxion /usr/local/libexec/kostya-tlp-power
 command -v udevadm >/dev/null 2>&1 && udevadm control --reload-rules 2>/dev/null || true
 systemctl kill -s HUP systemd-logind >/dev/null 2>&1 || true
 echo "Removed the Fluxion backend."

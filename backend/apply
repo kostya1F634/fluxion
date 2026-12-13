@@ -11,9 +11,9 @@ LOGIND_DIR="/etc/systemd/logind.conf.d"
 SLEEP_DIR="/etc/systemd/sleep.conf.d"
 
 if [ "${1:-}" = "--disable" ]; then
-  rm -f "$UDEV_DIR/90-kostya-tlp-power.rules" \
-    "$LOGIND_DIR/90-kostya-tlp-power.conf" \
-    "$SLEEP_DIR/90-kostya-tlp-power.conf"
+  rm -f "$UDEV_DIR/90-fluxion.rules" \
+    "$LOGIND_DIR/90-fluxion.conf" \
+    "$SLEEP_DIR/90-fluxion.conf"
   command -v udevadm >/dev/null 2>&1 && udevadm control --reload-rules 2>/dev/null || true
   systemctl kill -s HUP systemd-logind >/dev/null 2>&1 || true
   echo '{"success": true, "backend": "disabled"}'
@@ -25,11 +25,11 @@ if [ -z "$CONFIG_FILE" ]; then
   if [ -n "${PKEXEC_UID:-}" ]; then
     user=$(id -nu "$PKEXEC_UID" 2>/dev/null || true)
     home=$(getent passwd "$user" 2>/dev/null | cut -d: -f6 || true)
-    [ -n "$home" ] && CONFIG_FILE="$home/.config/kostya-tlp-power.json"
+    [ -n "$home" ] && CONFIG_FILE="$home/.config/fluxion.json"
   fi
 fi
 case $CONFIG_FILE in
-  /home/*/.config/kostya-tlp-power.json) ;;
+  /home/*/.config/fluxion.json) ;;
   *)
     echo '{"success": false, "errors": ["Unexpected config path"]}'
     exit 1
@@ -43,7 +43,7 @@ fi
 DIR="$(dirname "$(realpath "$0")")"
 UDEV_DIR="/etc/udev/rules.d"
 mkdir -p "$UDEV_DIR"
-cat <<UDEV > "$UDEV_DIR/90-kostya-tlp-power.rules"
+cat <<UDEV > "$UDEV_DIR/90-fluxion.rules"
 SUBSYSTEM=="power_supply", ACTION=="change", RUN+="$DIR/profile-switch $CONFIG_FILE"
 UDEV
 command -v udevadm >/dev/null 2>&1 && udevadm control --reload-rules 2>/dev/null || true

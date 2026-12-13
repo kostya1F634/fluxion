@@ -14,7 +14,7 @@ import qs.Ui
 // needs neither root nor a terminal.
 BarWidget {
   id: root
-  moduleName: "kostya.tlp-power"
+  moduleName: "fluxion"
 
   // `omarchy agent look plugin` creates the widget with this module name and
   // no bar around it: stay visible there so the strip can be inspected.
@@ -332,9 +332,9 @@ BarWidget {
     if (url.indexOf("file://") === 0) url = url.substring(7)
     try { return decodeURIComponent(url) } catch (e) { return url }
   }
-  readonly property string powerConfigPath: (Quickshell.env("HOME") || "") + "/.config/kostya-tlp-power.json"
-  readonly property string powerApplyHelper: "/usr/local/libexec/kostya-tlp-power/apply"
-  readonly property string powerLimitHelper: "/usr/local/libexec/kostya-tlp-power/limit"
+  readonly property string powerConfigPath: (Quickshell.env("HOME") || "") + "/.config/fluxion.json"
+  readonly property string powerApplyHelper: "/usr/local/libexec/fluxion/apply"
+  readonly property string powerLimitHelper: "/usr/local/libexec/fluxion/limit"
 
   Commons.Translations {
     id: strings
@@ -1198,7 +1198,7 @@ BarWidget {
   }
 
   ShellIpc {
-    target: "kostya.tlp-power"
+    target: "fluxion"
 
     function open(): void { root.open() }
     function close(): void { root.close() }
@@ -1413,7 +1413,7 @@ BarWidget {
 
   Process {
     id: configReadProc
-    command: ["bash", "-c", "cat \"$HOME/.config/kostya-tlp-power.json\" 2>/dev/null || echo '{}'"]
+    command: ["bash", "-c", "cat \"$HOME/.config/fluxion.json\" 2>/dev/null || echo '{}'"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: root.readPowerConfig(text)
@@ -1422,7 +1422,7 @@ BarWidget {
 
   Process {
     id: configWriteProc
-    command: ["sh", "-c", "echo \"$1\" | base64 -d > \"$HOME/.config/kostya-tlp-power.json\"", "sh", root.pendingConfigWrite]
+    command: ["sh", "-c", "echo \"$1\" | base64 -d > \"$HOME/.config/fluxion.json\"", "sh", root.pendingConfigWrite]
     onExited: function(exitCode) {
       if (exitCode !== 0) {
         root.configBusy = false

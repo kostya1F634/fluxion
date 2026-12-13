@@ -6,7 +6,7 @@
   <vendor>Fluxion</vendor>
   <vendor_url>https://omarchy.org</vendor_url>
 
-  <action id="io.github.kostya.tlp-power.apply">
+  <action id="io.github.kostya.fluxion.apply">
     <description>Apply the Fluxion advanced settings</description>
     <message>Authentication is required to apply power profiles, idle and lid settings</message>
     <defaults>
@@ -14,11 +14,11 @@
       <allow_inactive>auth_admin_keep</allow_inactive>
       <allow_active>auth_admin_keep</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/kostya-tlp-power/apply</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/fluxion/apply</annotate>
     <annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
   </action>
 
-  <action id="io.github.kostya.tlp-power.limit">
+  <action id="io.github.kostya.fluxion.limit">
     <description>Set the battery charge limit</description>
     <message>Authentication is required to change the hardware battery charge limit</message>
     <defaults>
@@ -26,7 +26,7 @@
       <allow_inactive>auth_admin_keep</allow_inactive>
       <allow_active>auth_admin_keep</allow_active>
     </defaults>
-    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/kostya-tlp-power/limit</annotate>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/fluxion/limit</annotate>
     <annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
   </action>
 </policyconfig>

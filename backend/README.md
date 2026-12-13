@@ -14,12 +14,12 @@ preserved in the plugin's LICENSE file and in the script headers.
 Run once, from the plugin folder:
 
 ```bash
-sudo ~/.config/omarchy/plugins/kostya.tlp-power/backend/install.sh
+sudo ~/.config/omarchy/plugins/fluxion/backend/install.sh
 ```
 
 The installer also removes the backend and udev/logind overrides left by the
-old Omarchy Power Manager plugin. The settings are kept in
-`~/.config/kostya-tlp-power.json`.
+old Omarchy Power Manager plugin and by the pre-rename `kostya.tlp-power`
+backend. The settings are kept in `~/.config/fluxion.json`.
 
 ## Disable without removing
 
@@ -30,5 +30,5 @@ installed so the switch can be turned back on.
 ## Uninstall
 
 ```bash
-sudo ~/.config/omarchy/plugins/kostya.tlp-power/backend/uninstall.sh
+sudo ~/.config/omarchy/plugins/fluxion/backend/uninstall.sh
 ```

@@ -10,11 +10,11 @@ if [ -z "$CONFIG_FILE" ]; then
   if [ -n "${PKEXEC_UID:-}" ]; then
     user=$(id -nu "$PKEXEC_UID" 2>/dev/null || true)
     home=$(getent passwd "$user" 2>/dev/null | cut -d: -f6 || true)
-    [ -n "$home" ] && CONFIG_FILE="$home/.config/kostya-tlp-power.json"
+    [ -n "$home" ] && CONFIG_FILE="$home/.config/fluxion.json"
   fi
 fi
 case $CONFIG_FILE in
-  /home/*/.config/kostya-tlp-power.json) ;;
+  /home/*/.config/fluxion.json) ;;
   *) echo "unexpected config path" >&2; exit 1 ;;
 esac
 if [ ! -f "$CONFIG_FILE" ] || ! jq empty "$CONFIG_FILE" 2>/dev/null; then
@@ -143,7 +143,7 @@ if [ "$(id -u)" -eq 0 ] || [ -n "${OMARCHY_SYSTEMD_LOGIND_DIR:-}" ] || [ -n "${O
     fi
 
     mkdir -p "$LOGIND_DIR" "$SLEEP_DIR"
-    cat <<INI > "$LOGIND_DIR/90-kostya-tlp-power.conf"
+    cat <<INI > "$LOGIND_DIR/90-fluxion.conf"
 [Login]
 HandleLidSwitch=$LID_BAT
 HandleLidSwitchExternalPower=$LID_AC
@@ -151,7 +151,7 @@ HandleLidSwitchDocked=ignore
 IdleAction=$IDLE_ACT
 IdleActionSec=$((IDLE_MINS * 60))
 INI
-    cat <<INI > "$SLEEP_DIR/90-kostya-tlp-power.conf"
+    cat <<INI > "$SLEEP_DIR/90-fluxion.conf"
 [Sleep]
 HibernateDelaySec=$((HIB_MINS * 60))
 SuspendEstimationSec=3600
@@ -172,7 +172,7 @@ INI
       fi
     fi
   else
-    rm -f "$LOGIND_DIR/90-kostya-tlp-power.conf" "$SLEEP_DIR/90-kostya-tlp-power.conf"
+    rm -f "$LOGIND_DIR/90-fluxion.conf" "$SLEEP_DIR/90-fluxion.conf"
     systemctl kill -s HUP systemd-logind >/dev/null 2>&1 || true
   fi
 fi
