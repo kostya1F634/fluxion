@@ -1,0 +1,43 @@
+#!/bin/bash
+# Toggles CPU Turbo Boost for the widget. The polkit action for this helper
+# allows an active local session without a password prompt, so the popup stays
+# open while the switch changes. Only fixed sysfs files and 0/1 values are
+# accepted.
+set -euo pipefail
+
+if [ "$(id -u)" -ne 0 ]; then
+  echo '{"success": false, "errors": ["Must be run as root"]}'
+  exit 1
+fi
+
+BACKEND="${1:-}"
+STATE="${2:-}"
+case $STATE in
+  1|on) ENABLED=true ;;
+  0|off) ENABLED=false ;;
+  *) echo '{"success": false, "errors": ["Invalid boost state"]}'; exit 1 ;;
+esac
+
+case $BACKEND in
+  intel)
+    SYS_PATH="/sys/devices/system/cpu/intel_pstate/no_turbo"
+    # intel_pstate inverts the flag: 0 enables Turbo Boost, 1 disables it.
+    if [ "$ENABLED" = true ]; then VALUE=0; else VALUE=1; fi
+    ;;
+  cpufreq)
+    SYS_PATH="/sys/devices/system/cpu/cpufreq/boost"
+    if [ "$ENABLED" = true ]; then VALUE=1; else VALUE=0; fi
+    ;;
+  *)
+    echo '{"success": false, "errors": ["Unsupported boost backend"]}'
+    exit 1
+    ;;
+esac
+
+if [ ! -e "$SYS_PATH" ]; then
+  echo '{"success": false, "errors": ["Turbo Boost control is not available"]}'
+  exit 1
+fi
+
+printf '%s\n' "$VALUE" > "$SYS_PATH"
+echo '{"success": true}'

@@ -29,4 +29,16 @@
     <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/fluxion/limit</annotate>
     <annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
   </action>
+
+  <action id="io.github.kostya1f634.fluxion.boost">
+    <description>Toggle CPU Turbo Boost</description>
+    <message>Authentication is required to change CPU Turbo Boost</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/libexec/fluxion/boost</annotate>
+    <annotate key="org.freedesktop.policykit.exec.allow_gui">true</annotate>
+  </action>
 </policyconfig>

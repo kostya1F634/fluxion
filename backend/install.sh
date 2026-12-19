@@ -47,6 +47,7 @@ install -m 755 "$HERE/apply" "$LIBEXEC/apply"
 install -m 755 "$HERE/profile-switch" "$LIBEXEC/profile-switch"
 install -m 755 "$HERE/limit" "$LIBEXEC/limit"
 install -m 755 "$HERE/tlp-ownership" "$LIBEXEC/tlp-ownership"
+install -m 755 "$HERE/boost" "$LIBEXEC/boost"
 install -m 644 "$HERE/io.github.kostya1f634.fluxion.policy" "$POLICY_DIR/io.github.kostya1f634.fluxion.policy"
 
 # Carry over the pre-rename TLP backup so follow mode can restore the same

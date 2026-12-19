@@ -2,7 +2,9 @@
 
 The Advanced tab needs a small root-owned helper for what an unprivileged
 desktop process cannot do: write the logind idle/lid drop-ins, install the
-power-supply udev hook, and persist the hardware battery charge limit.
+power-supply udev hook, persist the hardware battery charge limit, and toggle
+CPU Turbo Boost. The `boost` helper has its own polkit action that allows an
+active local session to switch Turbo Boost without an authentication prompt.
 
 The scripts here are adapted from
 [Omarchy Power Manager](https://github.com/onlyVishesh/omarchy-power-manager)

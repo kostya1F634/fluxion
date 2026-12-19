@@ -42,6 +42,10 @@ BarWidget {
   property bool boostBusy: false
   property bool boostFailed: false
   property bool boostPending: false
+  property bool boostHelperAvailable: false
+  property bool restoreProfilePopup: false
+  property bool restoreGpuPopup: false
+  property bool restoreBoostPopup: false
   // Advanced: the shared Omarchy Power Manager config and its backend.
   property var powerConfig: ({})
   property var editConfig: ({})
@@ -337,6 +341,7 @@ BarWidget {
   }
   readonly property string powerConfigPath: (Quickshell.env("HOME") || "") + "/.config/fluxion.json"
   readonly property string powerApplyHelper: "/usr/local/libexec/fluxion/apply"
+  readonly property string powerBoostHelper: "/usr/local/libexec/fluxion/boost"
   readonly property string powerLimitHelper: "/usr/local/libexec/fluxion/limit"
 
   Commons.Translations {
@@ -891,11 +896,14 @@ BarWidget {
     root.gpuSwitchFailed = false
     root.gpuSwitching = true
     root.pendingGpuMode = mode
+    root.restoreGpuPopup = root.opened
     gpuActionProc.command = ["asusctl", "profile", "set", root.gpuModeName(mode)]
     gpuActionProc.running = true
   }
 
   function boostCommand(enabled) {
+    if (root.boostHelperAvailable && root.boostBackend !== "")
+      return ["pkexec", root.powerBoostHelper, root.boostBackend, enabled ? "1" : "0"]
     var path = ""
     var value = ""
     if (root.boostBackend === "intel") {
@@ -916,6 +924,7 @@ BarWidget {
     root.boostFailed = false
     root.boostBusy = true
     root.boostPending = !root.boostEnabled
+    root.restoreBoostPopup = root.opened
     boostActionProc.command = root.boostCommand(root.boostPending)
     boostActionProc.running = true
   }
@@ -1070,6 +1079,7 @@ BarWidget {
     root.switchFailed = false
     root.switching = true
     root.pendingProfile = name
+    root.restoreProfilePopup = root.opened
     root.queryToken += 1
     actionProc.command = ["tlpctl", "set", name]
     actionProc.running = true
@@ -1103,6 +1113,7 @@ BarWidget {
     root.refreshStats()
     root.refreshPowerConfig()
     root.refreshBrightness()
+    boostHelperCheck.running = true
   }
 
   onPluggedInChanged: root.applyAutoProfile(false)
@@ -1297,12 +1308,13 @@ BarWidget {
         if (target !== "") root.activeProfile = target
         root.available = true
         root.switchFailed = false
-        root.close()
       } else {
         root.switchFailed = true
         root.notifyFailure()
         root.refreshProfile()
       }
+      if (root.restoreProfilePopup && !root.opened) root.opened = true
+      root.restoreProfilePopup = false
     }
   }
 
@@ -1422,6 +1434,12 @@ BarWidget {
   }
 
   Process {
+    id: boostHelperCheck
+    command: ["/usr/bin/test", "-x", root.powerBoostHelper]
+    onExited: function(exitCode) { root.boostHelperAvailable = exitCode === 0 }
+  }
+
+  Process {
     id: gpuActionProc
     onExited: function(exitCode) {
       var target = root.pendingGpuMode
@@ -1435,6 +1453,8 @@ BarWidget {
       } else {
         root.gpuSwitchFailed = true
       }
+      if (root.restoreGpuPopup && !root.opened) root.opened = true
+      root.restoreGpuPopup = false
       root.refreshStats()
     }
   }
@@ -1451,6 +1471,8 @@ BarWidget {
       } else {
         root.boostFailed = true
       }
+      if (root.restoreBoostPopup && !root.opened) root.opened = true
+      root.restoreBoostPopup = false
       root.refreshStats()
     }
   }

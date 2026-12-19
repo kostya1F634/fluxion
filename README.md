@@ -57,9 +57,12 @@ Otherwise the row is dimmed, not clickable, and a note explains why.
 ### CPU Turbo Boost
 
 The switch reads `/sys/devices/system/cpu/cpufreq/boost` (or Intel's
-`intel_pstate/no_turbo`). Writes go through `pkexec`, so the first change can
-ask for authentication; a dismissed prompt leaves the state unchanged and
-shows an error. The switch is disabled when the CPU exposes neither interface.
+`intel_pstate/no_turbo`). With the backend helpers installed, changes go through
+`/usr/local/libexec/fluxion/boost` and its polkit action allows an active local
+session without a password prompt, so the popup stays open. Without the backend,
+the fallback uses `pkexec` and may ask for authentication; a dismissed prompt
+leaves the state unchanged and shows an error. The switch is disabled when the
+CPU exposes neither interface.
 
 ### Battery checks
 
@@ -312,6 +315,13 @@ If the GPU row is dimmed, check the platform profile and `asusctl`:
 cat /sys/firmware/acpi/platform_profile_choices
 asusctl profile get
 ```
+
+## Switching modes
+
+Changing the TLP profile, GPU mode, or CPU Turbo Boost does not close the open
+popup; the active tab stays in place and the controls update as the switch
+finishes. If an authentication prompt on a system without the backend helper
+does take focus, the popup reopens after the action completes.
 
 ## Uninstall
 
