@@ -63,6 +63,8 @@
   "tlp.settings.gpuIconHint": "Show the GPU power mode icon in the bar.",
   "tlp.settings.turboIcon": "Turbo Boost icon",
   "tlp.settings.turboIconHint": "Show whether CPU Turbo Boost is on in the bar.",
+  "tlp.settings.presetIcon": "Replace icons with the profile icon",
+  "tlp.settings.presetIconHint": "Show one icon for the active saved profile in place of the TLP, GPU and Turbo Boost icons.",
   "tlp.settings.interval": "Refresh interval",
   "tlp.settings.intervalHint": "How often battery and CPU/GPU readings refresh. 0.1 s is very frequent.",
   "tlp.settings.orderTitle": "Bar order",

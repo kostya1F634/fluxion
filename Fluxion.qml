@@ -67,7 +67,10 @@ BarWidget {
     && !root.screenBrightnessBusy && !root.keyboardBrightnessBusy && !root.backendBusy
   readonly property bool presetShown: root.appliedPreset !== null && !root.gpuFollowTlp
     && root.savedPresets.some(function(preset) {
-      return JSON.stringify(preset) === JSON.stringify(root.appliedPreset)
+      var applied = root.appliedPreset
+      return preset.name === applied.name && preset.icon === applied.icon
+        && preset.cpu === applied.cpu && preset.gpu === applied.gpu && preset.boost === applied.boost
+        && preset.screen === applied.screen && preset.keyboard === applied.keyboard
     })
     && root.appliedPreset.cpu === root.activeProfile
     && (root.appliedPreset.gpu === null || root.appliedPreset.gpu === root.gpuMode)
@@ -99,6 +102,7 @@ BarWidget {
     showWatts: setting("showWatts", false) === true,
     showGpuIcon: setting("showGpuIcon", true) !== false,
     showTurboIcon: setting("showTurboIcon", true) !== false,
+    replaceWithPresetIcon: setting("replaceWithPresetIcon", true) !== false,
     sensorInterval: root.normalizeSensorInterval(setting("sensorInterval", 2)),
     barOrder: root.normalizeBarOrder(setting("barOrder", ["icon", "gpu", "turbo", "watts", "percentage"])),
     backendEnabled: setting("backendEnabled", true) !== false
@@ -107,6 +111,8 @@ BarWidget {
   readonly property bool showWatts: root.displayOptions.showWatts === true
   readonly property bool showGpuIcon: root.displayOptions.showGpuIcon !== false
   readonly property bool showTurboIcon: root.displayOptions.showTurboIcon !== false
+  readonly property bool replaceWithPresetIcon: root.displayOptions.replaceWithPresetIcon !== false
+  readonly property bool showPresetIcon: root.replaceWithPresetIcon && root.presetShown
   readonly property real sensorInterval: root.normalizeSensorInterval(root.displayOptions.sensorInterval)
   readonly property var barOrder: root.normalizeBarOrder(root.displayOptions.barOrder)
   readonly property bool backendEnabled: root.displayOptions.backendEnabled !== false
@@ -142,7 +148,7 @@ BarWidget {
   readonly property color foreground: bar ? bar.barForeground : Commons.Color.foreground
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   readonly property string currentLabel: root.profileLabel(root.shownProfile)
-  readonly property string tooltipText: root.presetShown
+  readonly property string tooltipText: root.showPresetIcon
     ? strings.t("preset.active").arg(root.appliedPreset.name)
     : root.available ? strings.t("tlp.tooltip").arg(root.currentLabel) : strings.t("tlp.unavailable")
 
@@ -857,8 +863,8 @@ BarWidget {
   function barElementVisible(element) {
     if (element === "watts") return root.showWatts && root.powerText !== ""
     if (element === "percentage") return root.showPercentage && root.batteryPercentText !== ""
-    if (element === "gpu") return !root.presetShown && root.showGpuIcon && root.gpuModesAvailable
-    if (element === "turbo") return !root.presetShown && root.showTurboIcon && root.boostAvailable
+    if (element === "gpu") return !root.showPresetIcon && root.showGpuIcon && root.gpuModesAvailable
+    if (element === "turbo") return !root.showPresetIcon && root.showTurboIcon && root.boostAvailable
     return true
   }
 
@@ -887,6 +893,7 @@ BarWidget {
       showWatts: root.showWatts,
       showGpuIcon: root.showGpuIcon,
       showTurboIcon: root.showTurboIcon,
+      replaceWithPresetIcon: root.replaceWithPresetIcon,
       sensorInterval: root.sensorInterval,
       barOrder: root.normalizeBarOrder(value),
       backendEnabled: root.backendEnabled
@@ -1143,6 +1150,7 @@ BarWidget {
     entry.showWatts = next.showWatts
     entry.showGpuIcon = next.showGpuIcon
     entry.showTurboIcon = next.showTurboIcon
+    entry.replaceWithPresetIcon = next.replaceWithPresetIcon
     entry.sensorInterval = next.sensorInterval
     entry.barOrder = next.barOrder
     entry.backendEnabled = next.backendEnabled
@@ -1163,6 +1171,8 @@ BarWidget {
     if (current.showWatts !== next.showWatts) write("showWatts", next.showWatts)
     if (current.showGpuIcon !== next.showGpuIcon) write("showGpuIcon", next.showGpuIcon)
     if (current.showTurboIcon !== next.showTurboIcon) write("showTurboIcon", next.showTurboIcon)
+    if ((current.replaceWithPresetIcon !== false) !== next.replaceWithPresetIcon)
+      write("replaceWithPresetIcon", next.replaceWithPresetIcon)
     if (root.normalizeSensorInterval(current.sensorInterval) !== root.normalizeSensorInterval(next.sensorInterval))
       write("sensorInterval", root.normalizeSensorInterval(next.sensorInterval))
     if (JSON.stringify(root.normalizeBarOrder(current.barOrder)) !== JSON.stringify(root.normalizeBarOrder(next.barOrder)))
@@ -1179,12 +1189,13 @@ BarWidget {
   // change moments later cannot drop the first one.
   function toggleSetting(name) {
     if (name !== "showPercentage" && name !== "showWatts"
-        && name !== "showGpuIcon" && name !== "showTurboIcon") return
+        && name !== "showGpuIcon" && name !== "showTurboIcon" && name !== "replaceWithPresetIcon") return
     var next = {
       showPercentage: root.showPercentage,
       showWatts: root.showWatts,
       showGpuIcon: root.showGpuIcon,
       showTurboIcon: root.showTurboIcon,
+      replaceWithPresetIcon: root.replaceWithPresetIcon,
       sensorInterval: root.sensorInterval,
       barOrder: root.barOrder,
       backendEnabled: root.backendEnabled
@@ -1200,6 +1211,7 @@ BarWidget {
       showWatts: root.showWatts,
       showGpuIcon: root.showGpuIcon,
       showTurboIcon: root.showTurboIcon,
+      replaceWithPresetIcon: root.replaceWithPresetIcon,
       sensorInterval: root.normalizeSensorInterval(value),
       barOrder: root.barOrder,
       backendEnabled: root.backendEnabled
@@ -1405,9 +1417,9 @@ BarWidget {
 
     BarIconButton {
       bar: root.bar
-      text: root.presetShown ? root.appliedPreset.icon : root.profileIcon(root.shownProfile)
+      text: root.showPresetIcon ? root.appliedPreset.icon : root.profileIcon(root.shownProfile)
       labelText: ""
-      foreground: root.presetShown ? root.foreground : root.profileColor(root.shownProfile)
+      foreground: root.showPresetIcon ? root.foreground : root.profileColor(root.shownProfile)
       tooltipText: root.tooltipText
       onPressed: function(mouseButton) {
         if (mouseButton === Qt.RightButton) root.cycleStep(1)
@@ -1779,6 +1791,7 @@ BarWidget {
         showWatts: root.showWatts,
         showGpuIcon: root.showGpuIcon,
         showTurboIcon: root.showTurboIcon,
+        replaceWithPresetIcon: root.replaceWithPresetIcon,
         sensorInterval: root.sensorInterval,
         barOrder: root.barOrder,
         backendEnabled: root.backendPending
@@ -2085,7 +2098,7 @@ BarWidget {
               ].join("\n")
               selected: root.presetShown && root.appliedPreset.name === preset.name
               enabled: root.presetApplicable
-              onClicked: root.applyPreset(preset)
+              onClicked: root.applyPreset(root.savedPresets[presetRow.index])
             }
 
             Button {
@@ -3245,6 +3258,16 @@ BarWidget {
           foreground: root.foreground
           fontFamily: root.fontFamily
           onClicked: root.toggleSetting("showTurboIcon")
+        }
+
+        Toggle {
+          width: parent.width
+          label: strings.t("tlp.settings.presetIcon")
+          description: strings.t("tlp.settings.presetIconHint")
+          checked: root.replaceWithPresetIcon
+          foreground: root.foreground
+          fontFamily: root.fontFamily
+          onClicked: root.toggleSetting("replaceWithPresetIcon")
         }
 
         PanelSectionHeader {

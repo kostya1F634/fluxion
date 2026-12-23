@@ -63,6 +63,8 @@
   "tlp.settings.gpuIconHint": "Показывать режим GPU в баре.",
   "tlp.settings.turboIcon": "Иконка Turbo Boost",
   "tlp.settings.turboIconHint": "Показывать состояние Turbo Boost в баре.",
+  "tlp.settings.presetIcon": "Заменять три иконки иконкой профиля",
+  "tlp.settings.presetIconHint": "Показывать иконку активного профиля вместо иконок TLP, GPU и Turbo Boost.",
   "tlp.settings.interval": "Интервал обновления",
   "tlp.settings.intervalHint": "Как часто обновлять показания батареи и датчиков CPU/GPU. 0,1 с — очень часто.",
   "tlp.settings.orderTitle": "Порядок в баре",

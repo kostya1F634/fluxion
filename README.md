@@ -27,6 +27,7 @@ update the widget immediately over D-Bus.
   profile, Turbo Boost, screen brightness, and keyboard backlight. Choose a
   bar icon, save the preset, then click its name to apply it. The chosen icon
   replaces the TLP, GPU, and Turbo icons while the applied settings are active.
+  You can turn off this replacement under **Settings → Bar display**.
 - **Advanced** — automatic management, battery protection with a charge cut-off,
   sleep after inactivity for AC / Battery High / Battery Low, and lid actions.
 - **Diag.** — hibernation readiness (S4 state, swap, resume argument, initramfs
