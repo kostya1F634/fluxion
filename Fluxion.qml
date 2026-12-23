@@ -46,13 +46,42 @@ BarWidget {
   property bool restoreProfilePopup: false
   property bool restoreGpuPopup: false
   property bool restoreBoostPopup: false
+  property var presetDraft: null
+  property int presetEditIndex: -1
+  property var appliedPreset: null
+  property var pendingPreset: null
+  property var presetSteps: []
+  property int presetStep: 0
+  property string presetError: ""
+  property string failedPresetSetting: ""
+  property bool restorePresetPopup: false
+  readonly property bool presetBusy: pendingPreset !== null
+  readonly property var presetIcons: ["󰓅", "󰌪", "󰉁", "󰊴", "󰃠", "󰌢", "󰤄", "󰂄"]
+  readonly property var savedPresets: root.readPresets(root.powerConfig.savedPresets)
+  readonly property string manualGpuMode: root.gpuModes.indexOf(root.powerConfig.manualGpuMode) >= 0
+    ? root.powerConfig.manualGpuMode : ""
+  readonly property bool presetWritable: root.powerConfigLoaded && !root.configBusy
+    && !root.presetBusy && !root.gpuSwitching
+  readonly property bool presetApplicable: root.presetWritable && root.available && !root.gpuFollowTlp
+    && !root.switching && !root.autoProfileBusy && !root.boostBusy
+    && !root.screenBrightnessBusy && !root.keyboardBrightnessBusy && !root.backendBusy
+  readonly property bool presetShown: root.appliedPreset !== null && !root.gpuFollowTlp
+    && root.savedPresets.some(function(preset) {
+      return JSON.stringify(preset) === JSON.stringify(root.appliedPreset)
+    })
+    && root.appliedPreset.cpu === root.activeProfile
+    && (root.appliedPreset.gpu === null || root.appliedPreset.gpu === root.gpuMode)
+    && (root.appliedPreset.boost === null || (root.boostAvailable && root.appliedPreset.boost === root.boostEnabled))
+    && (root.appliedPreset.screen === null || (root.screenBrightnessAvailable
+      && Math.abs(root.appliedPreset.screen - root.screenBrightnessPercent) <= root.screenBrightnessTolerance))
+    && (root.appliedPreset.keyboard === null || (root.keyboardBrightnessAvailable
+      && root.appliedPreset.keyboard === root.keyboardBrightnessLevel))
   // Advanced: the shared Omarchy Power Manager config and its backend.
   property var powerConfig: ({})
   property var editConfig: ({})
   property bool powerConfigLoaded: false
   property bool configBusy: false
   property bool configError: false
-  property string pendingConfigWrite: ""
   property int pendingBatteryLimit: 100
   property bool pendingLimitInitialized: false
   property bool autoProfileBusy: false
@@ -82,7 +111,7 @@ BarWidget {
   readonly property var barOrder: root.normalizeBarOrder(root.displayOptions.barOrder)
   readonly property bool backendEnabled: root.displayOptions.backendEnabled !== false
   readonly property var sensorIntervalValues: [0.1, 0.2, 0.5, 1, 2, 5, 10]
-  readonly property bool advancedUsable: root.powerConfigLoaded && !root.configBusy
+  readonly property bool advancedUsable: root.presetWritable
   readonly property bool gpuFollowTlp: root.powerConfig.gpuFollowTlp === true
   readonly property real barSpacing: Style.space(4)
   readonly property real barWattsGap: Style.space(3)
@@ -113,9 +142,9 @@ BarWidget {
   readonly property color foreground: bar ? bar.barForeground : Commons.Color.foreground
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
   readonly property string currentLabel: root.profileLabel(root.shownProfile)
-  readonly property string tooltipText: root.available
-    ? strings.t("tlp.tooltip").arg(root.currentLabel)
-    : strings.t("tlp.unavailable")
+  readonly property string tooltipText: root.presetShown
+    ? strings.t("preset.active").arg(root.appliedPreset.name)
+    : root.available ? strings.t("tlp.tooltip").arg(root.currentLabel) : strings.t("tlp.unavailable")
 
   readonly property bool batteryPresent: {
     var device = UPower.displayDevice
@@ -178,6 +207,7 @@ BarWidget {
   // hardware brightness keys and the sliders stay in agreement.
   property bool screenBrightnessAvailable: false
   property int screenBrightnessPercent: 0
+  property int screenBrightnessTolerance: 1
   property bool keyboardBrightnessAvailable: false
   property int keyboardBrightnessLevel: 0
   property int keyboardBrightnessMax: 0
@@ -339,6 +369,10 @@ BarWidget {
     if (url.indexOf("file://") === 0) url = url.substring(7)
     try { return decodeURIComponent(url) } catch (e) { return url }
   }
+  readonly property string configScript: {
+    var url = String(Qt.resolvedUrl("scripts/config.sh")).replace(/^file:\/\//, "")
+    try { return decodeURIComponent(url) } catch (e) { return url }
+  }
   readonly property string powerConfigPath: (Quickshell.env("HOME") || "") + "/.config/fluxion.json"
   readonly property string powerApplyHelper: "/usr/local/libexec/fluxion/apply"
   readonly property string powerBoostHelper: "/usr/local/libexec/fluxion/boost"
@@ -471,6 +505,7 @@ BarWidget {
         var current = Number(fields[3])
         if (isFinite(max) && max > 0) {
           screenOk = true
+          root.screenBrightnessTolerance = Math.ceil(100 / max)
           screenPercent = Number(fields[2])
           if (!isFinite(screenPercent)) screenPercent = current * 100 / max
           screenPercent = Math.max(0, Math.min(100, Math.round(screenPercent)))
@@ -501,6 +536,7 @@ BarWidget {
   }
 
   function commitScreenBrightness(value) {
+    if (root.presetBusy) return
     var percent = Math.max(1, Math.min(100, Math.round(Number(value) || 1)))
     root.screenBrightnessPercent = percent
     if (root.screenBrightnessBusy) {
@@ -530,7 +566,7 @@ BarWidget {
   }
 
   function commitKeyboardBrightness(value) {
-    if (!root.keyboardBrightnessAvailable || root.keyboardBrightnessMax <= 0) return
+    if (root.presetBusy || !root.keyboardBrightnessAvailable || root.keyboardBrightnessMax <= 0) return
     var level = Math.max(0, Math.min(root.keyboardBrightnessMax, Math.round(Number(value) || 0)))
     root.keyboardBrightnessLevel = level
     if (root.keyboardBrightnessBusy) {
@@ -561,6 +597,7 @@ BarWidget {
     var next = root.parseTabbed(raw)
     if (Object.keys(next).length > 0) {
       root.statsInfo = next
+      root.restoreManualGpu()
       if (!root.pendingLimitInitialized && String(next.battery_limit_supported || "") === "1" && next.battery_limit !== undefined) {
         root.pendingBatteryLimit = root.clampBatteryLimit(Number(next.battery_limit))
         root.pendingLimitInitialized = true
@@ -579,6 +616,7 @@ BarWidget {
     var merged = Object.assign({}, root.statsInfo)
     for (var key in next) merged[key] = next[key]
     root.statsInfo = merged
+    root.restoreManualGpu()
   }
 
   function defaultPowerConfig() {
@@ -587,6 +625,8 @@ BarWidget {
       enabled: true,
       sleepManagement: false,
       gpuFollowTlp: false,
+      manualGpuMode: "",
+      savedPresets: [],
       batteryThreshold: 30,
       profiles: { ac: "balanced", batteryHigh: "power-saver", batteryLow: "power-saver" },
       brightness: { auto: false, ac: 80, batteryHigh: 50, batteryLow: 30 },
@@ -628,14 +668,17 @@ BarWidget {
     var parsed = {}
     try { parsed = JSON.parse(String(raw || "{}")) } catch (e) { parsed = {} }
     var merged = root.mergePowerConfig(root.defaultPowerConfig(), parsed)
+    var firstRead = !root.powerConfigLoaded
+    var edits = root.changedConfigFields()
     root.powerConfig = merged
-    root.editConfig = root.cloneConfig(merged)
+    root.editConfig = Object.assign(root.cloneConfig(merged), edits)
     root.powerConfigLoaded = true
-    root.applyAutoProfile(false)
+    if (firstRead) root.applyAutoProfile(false)
+    root.restoreManualGpu()
   }
 
   function refreshPowerConfig() {
-    if (!configReadProc.running) configReadProc.running = true
+    if (!root.configBusy && !configReadProc.running) configReadProc.running = true
   }
 
   function getEdit(path, fallback) {
@@ -695,16 +738,30 @@ BarWidget {
   }
 
   function applyConfig() {
-    if (!root.powerConfigLoaded || root.configBusy) return
+    if (!root.advancedUsable) return
+    root.writeConfig(root.changedConfigFields(), true)
+  }
+
+  function changedConfigFields() {
+    var patch = {}
+    for (var key in root.editConfig) {
+      if (JSON.stringify(root.editConfig[key]) !== JSON.stringify(root.powerConfig[key]))
+        patch[key] = root.editConfig[key]
+    }
+    return patch
+  }
+
+  function writeConfig(patch, applyBackend) {
     root.configError = false
     root.configBusy = true
-    root.pendingConfigWrite = Qt.btoa(JSON.stringify(root.editConfig, null, 2))
+    configWriteProc.patch = patch
+    configWriteProc.applyBackend = applyBackend
     configWriteProc.running = true
   }
 
   function setBackendEnabled(value) {
     var enabled = value === true
-    if (root.backendBusy || root.configBusy || enabled === root.backendEnabled) return
+    if (root.backendBusy || root.configBusy || root.presetBusy || enabled === root.backendEnabled) return
     root.backendBusy = true
     root.backendError = false
     root.backendPending = enabled
@@ -729,7 +786,7 @@ BarWidget {
     if (root.previewMode || !root.backendEnabled) return
     if (!root.powerConfigLoaded || !root.powerConfig.enabled) return
     var profile = root.autoProfileForState(root.autoState())
-    if (profile === "" || root.autoProfileBusy || root.switching) return
+    if (profile === "" || root.autoProfileBusy || root.switching || root.presetBusy) return
     if (!force && profile === root.activeProfile) return
     root.autoProfileBusy = true
     autoProfileProc.profile = profile
@@ -800,8 +857,8 @@ BarWidget {
   function barElementVisible(element) {
     if (element === "watts") return root.showWatts && root.powerText !== ""
     if (element === "percentage") return root.showPercentage && root.batteryPercentText !== ""
-    if (element === "gpu") return root.showGpuIcon && root.gpuModesAvailable
-    if (element === "turbo") return root.showTurboIcon && root.boostAvailable
+    if (element === "gpu") return !root.presetShown && root.showGpuIcon && root.gpuModesAvailable
+    if (element === "turbo") return !root.presetShown && root.showTurboIcon && root.boostAvailable
     return true
   }
 
@@ -890,15 +947,149 @@ BarWidget {
   }
 
   function setGpuMode(mode) {
-    if (root.gpuFollowTlp) return
-    if (!root.gpuModesAvailable || root.gpuSwitching) return
+    if (root.gpuFollowTlp || !root.presetWritable || root.backendBusy) return
+    if (!root.gpuModesAvailable) return
     if (root.gpuModes.indexOf(String(mode)) === -1) return
+    root.showAppliedPreset(null)
+    root.startGpuMode(mode, true)
+  }
+
+  function startGpuMode(mode, remember) {
     root.gpuSwitchFailed = false
     root.gpuSwitching = true
     root.pendingGpuMode = mode
-    root.restoreGpuPopup = root.opened
+    gpuActionProc.remember = remember
+    root.restoreGpuPopup = remember && root.opened
     gpuActionProc.command = ["asusctl", "profile", "set", root.gpuModeName(mode)]
     gpuActionProc.running = true
+  }
+
+  function restoreManualGpu() {
+    if (root.previewMode || root.gpuFollowTlp || !root.presetWritable || root.backendBusy
+        || !root.gpuModesAvailable || root.manualGpuMode === "" || root.manualGpuMode === root.gpuMode
+        || gpuRestoreCooldown.running) return
+    gpuRestoreCooldown.start()
+    root.startGpuMode(root.manualGpuMode, false)
+  }
+
+  function readPresets(value) {
+    if (!Array.isArray(value)) return []
+    return value.slice(0, 40).filter(function(preset) {
+      return preset && typeof preset.name === "string" && preset.name.trim() !== ""
+        && preset.name.length <= 48 && !/[<>]/.test(preset.name)
+        && root.presetIcons.indexOf(preset.icon) >= 0 && root.profiles.indexOf(preset.cpu) >= 0
+        && (preset.gpu === null || root.gpuModes.indexOf(preset.gpu) >= 0)
+        && (preset.boost === null || typeof preset.boost === "boolean")
+        && (preset.screen === null || (Number.isInteger(preset.screen) && preset.screen >= 1 && preset.screen <= 100))
+        && (preset.keyboard === null || (Number.isInteger(preset.keyboard)
+          && preset.keyboard >= 0 && preset.keyboard <= 2147483647))
+    })
+  }
+
+  function editPreset(index) {
+    root.presetError = ""
+    root.failedPresetSetting = ""
+    root.presetEditIndex = index
+    root.presetDraft = index >= 0 ? root.cloneConfig(root.savedPresets[index]) : {
+      name: "",
+      icon: root.presetIcons[0],
+      cpu: root.shownProfile,
+      gpu: root.gpuModesAvailable ? (root.gpuMode || "balanced") : null,
+      boost: root.boostAvailable ? root.boostEnabled : null,
+      screen: root.screenBrightnessAvailable ? Math.max(1, root.screenBrightnessPercent) : null,
+      keyboard: root.keyboardBrightnessAvailable ? root.keyboardBrightnessLevel : null
+    }
+  }
+
+  function changePreset(key, value) {
+    var next = Object.assign({}, root.presetDraft)
+    next[key] = value
+    root.presetDraft = next
+  }
+
+  function savePreset(remove) {
+    if (!root.presetWritable || root.presetDraft === null) return
+    var next = root.savedPresets.slice()
+    var index = root.presetEditIndex
+    var preset = Object.assign({}, root.presetDraft, { name: root.presetDraft.name.trim() })
+    if (remove) next.splice(index, 1)
+    else {
+      if (root.readPresets([preset]).length === 0
+          || next.some(function(item, i) { return i !== index && item.name === preset.name })) {
+        root.presetError = "preset.invalidName"
+        return
+      }
+      if (index < 0) next.push(preset)
+      else next[index] = preset
+    }
+    root.presetError = ""
+    root.writeConfig({ savedPresets: next }, false)
+  }
+
+  function applyPreset(preset) {
+    if (!root.presetApplicable) return
+    root.failedPresetSetting = ""
+    if ((preset.gpu !== null && !root.gpuModesAvailable)
+        || (preset.boost !== null && !root.boostAvailable)
+        || (preset.screen !== null && !root.screenBrightnessAvailable)
+        || (preset.keyboard !== null && (!root.keyboardBrightnessAvailable
+          || preset.keyboard > root.keyboardBrightnessMax))) {
+      root.presetError = "preset.hardwareUnavailable"
+      return
+    }
+    var steps = []
+    if (preset.cpu !== root.activeProfile)
+      steps.push({ label: "preset.cpu", command: ["tlpctl", "set", preset.cpu] })
+    if (preset.boost !== null)
+      steps.push({ label: "cpu.turbo", command: root.boostCommand(preset.boost) })
+    if (preset.screen !== null)
+      steps.push({ label: "tlp.overview.screenBrightness",
+        command: ["bash", root.brightnessScript, "set-screen", String(preset.screen)] })
+    if (preset.keyboard !== null)
+      steps.push({ label: "tlp.overview.keyboardBrightness",
+        command: ["bash", root.brightnessScript, "set-keyboard", String(preset.keyboard)] })
+    if (preset.gpu !== null)
+      steps.push({ label: "preset.gpu", command: ["asusctl", "profile", "set", root.gpuModeName(preset.gpu)] })
+
+    root.presetError = ""
+    root.showAppliedPreset(null)
+    root.restorePresetPopup = root.opened
+    root.pendingPreset = preset
+    root.presetSteps = steps
+    root.presetStep = 0
+    root.runPresetStep()
+  }
+
+  function runPresetStep() {
+    if (root.presetStep < root.presetSteps.length) {
+      presetProc.command = root.presetSteps[root.presetStep].command
+      presetProc.running = true
+    } else if (root.pendingPreset.gpu !== null) {
+      root.writeConfig({ manualGpuMode: root.pendingPreset.gpu }, false)
+    } else {
+      root.finishPreset("")
+    }
+  }
+
+  function finishPreset(error) {
+    if (error === "") root.showAppliedPreset(root.pendingPreset)
+    root.presetError = error
+    root.pendingPreset = null
+    root.presetSteps = []
+    if (root.restorePresetPopup && !root.opened) root.openTab("presets")
+    root.restorePresetPopup = false
+    root.refreshProfile()
+    root.refreshStats()
+    root.refreshBrightness()
+  }
+
+  function showAppliedPreset(preset) {
+    root.appliedPreset = preset
+    if (!root.bar || typeof root.bar.moduleWidgets !== "function") return
+    var widgets = root.bar.moduleWidgets(root.moduleName)
+    for (var i = 0; i < widgets.length; i++) {
+      if (widgets[i] && widgets[i] !== root) widgets[i].appliedPreset = preset
+    }
   }
 
   function boostCommand(enabled) {
@@ -919,7 +1110,7 @@ BarWidget {
   }
 
   function toggleBoost() {
-    if (root.gpuFollowTlp) return
+    if (root.gpuFollowTlp || root.presetBusy) return
     if (!root.boostAvailable || root.boostBusy) return
     root.boostFailed = false
     root.boostBusy = true
@@ -1027,11 +1218,12 @@ BarWidget {
   }
 
   function open() {
-    root.openTab("overview")
+    root.openTab(root.presetShown ? "presets" : "overview")
   }
 
   function close() {
     root.opened = false
+    if (!root.configBusy) root.presetDraft = null
   }
 
   function toggle() {
@@ -1070,12 +1262,13 @@ BarWidget {
 
   function setProfile(name) {
     if (root.profiles.indexOf(String(name)) === -1) return
-    if (root.switching || !root.available) return
+    if (root.switching || root.presetBusy || !root.available) return
     if (name === root.activeProfile) {
       root.close()
       return
     }
 
+    root.showAppliedPreset(null)
     root.switchFailed = false
     root.switching = true
     root.pendingProfile = name
@@ -1116,10 +1309,14 @@ BarWidget {
     boostHelperCheck.running = true
   }
 
-  onPluggedInChanged: root.applyAutoProfile(false)
+  onPluggedInChanged: {
+    root.applyAutoProfile(false)
+    if (root.manualGpuMode !== "" && !root.gpuFollowTlp) root.refreshStatus()
+  }
   onBatteryFractionChanged: root.applyAutoProfile(false)
   onCurrentTabChanged: {
     if (tabsFlick) Qt.callLater(tabsFlick.revealSelected)
+    if (root.currentTab === "presets") root.refreshBrightness()
   }
 
   Connections {
@@ -1208,9 +1405,9 @@ BarWidget {
 
     BarIconButton {
       bar: root.bar
-      text: root.profileIcon(root.shownProfile)
+      text: root.presetShown ? root.appliedPreset.icon : root.profileIcon(root.shownProfile)
       labelText: ""
-      foreground: root.profileColor(root.shownProfile)
+      foreground: root.presetShown ? root.foreground : root.profileColor(root.shownProfile)
       tooltipText: root.tooltipText
       onPressed: function(mouseButton) {
         if (mouseButton === Qt.RightButton) root.cycleStep(1)
@@ -1263,6 +1460,7 @@ BarWidget {
     function showOverview() { root.openTab("overview") }
     function showGpu() { root.openTab("gpu") }
     function showCpu() { root.openTab("cpu") }
+    function showPresets() { root.openTab("presets") }
     function showAdvanced() { root.openTab("advanced") }
     function showDiag() { root.openTab("diagnostics") }
     function showSettings() { root.openTab("settings") }
@@ -1378,7 +1576,8 @@ BarWidget {
     interval: root.sensorInterval * 1000
     repeat: true
     triggeredOnStart: true
-    running: root.opened && root.currentTab === "overview"
+    running: (root.opened && (root.currentTab === "overview" || root.currentTab === "presets"))
+      || root.appliedPreset !== null
     onTriggered: root.refreshBrightness()
   }
 
@@ -1418,7 +1617,8 @@ BarWidget {
     interval: root.sensorInterval * 1000
     repeat: true
     triggeredOnStart: true
-    running: !root.opened && (root.showGpuIcon || root.showTurboIcon)
+    running: !root.opened && (root.showGpuIcon || root.showTurboIcon || root.appliedPreset !== null
+      || (root.manualGpuMode !== "" && !root.gpuFollowTlp))
     onTriggered: root.refreshStatus()
   }
 
@@ -1441,6 +1641,7 @@ BarWidget {
 
   Process {
     id: gpuActionProc
+    property bool remember: false
     onExited: function(exitCode) {
       var target = root.pendingGpuMode
       root.pendingGpuMode = ""
@@ -1450,6 +1651,7 @@ BarWidget {
         next.platform_profile = target
         root.statsInfo = next
         root.gpuSwitchFailed = false
+        if (gpuActionProc.remember) root.writeConfig({ manualGpuMode: target }, false)
       } else {
         root.gpuSwitchFailed = true
       }
@@ -1457,6 +1659,11 @@ BarWidget {
       root.restoreGpuPopup = false
       root.refreshStats()
     }
+  }
+
+  Timer {
+    id: gpuRestoreCooldown
+    interval: 5000
   }
 
   Process {
@@ -1488,16 +1695,45 @@ BarWidget {
 
   Process {
     id: configWriteProc
-    command: ["sh", "-c", "echo \"$1\" | base64 -d > \"$HOME/.config/fluxion.json\"", "sh", root.pendingConfigWrite]
+    property var patch: ({})
+    property bool applyBackend: false
+    command: ["bash", root.configScript, JSON.stringify(patch), JSON.stringify(root.defaultPowerConfig()),
+      JSON.stringify(patch.savedPresets === undefined ? {} : { savedPresets: root.powerConfig.savedPresets })]
     onExited: function(exitCode) {
       if (exitCode !== 0) {
         root.configBusy = false
         root.configError = true
+        if (root.presetBusy) root.finishPreset("preset.saveFailed")
+        else if (configWriteProc.patch.manualGpuMode !== undefined) root.gpuSwitchFailed = true
+        else if (configWriteProc.patch.savedPresets !== undefined) {
+          root.presetError = "preset.saveFailed"
+          root.refreshPowerConfig()
+        }
         return
       }
-      root.powerConfig = root.cloneConfig(root.editConfig)
-      if (root.backendEnabled) applyProc.running = true
+      root.powerConfig = Object.assign({}, root.powerConfig, configWriteProc.patch)
+      root.editConfig = Object.assign({}, root.editConfig, configWriteProc.patch)
+      if (configWriteProc.patch.savedPresets !== undefined) {
+        root.presetDraft = null
+        root.presetEditIndex = -1
+      }
+      if (root.backendEnabled && configWriteProc.applyBackend) applyProc.running = true
       else root.configBusy = false
+      if (root.presetBusy) root.finishPreset("")
+      root.broadcast("refreshPowerConfig")
+    }
+  }
+
+  Process {
+    id: presetProc
+    onExited: function(exitCode) {
+      if (exitCode !== 0) {
+        root.failedPresetSetting = root.presetSteps[root.presetStep].label
+        root.finishPreset("preset.stepFailed")
+        return
+      }
+      root.presetStep += 1
+      Qt.callLater(root.runPresetStep)
     }
   }
 
@@ -1570,12 +1806,159 @@ BarWidget {
     }
   }
 
+  KeyboardPanel {
+    id: editorPanel
+    anchorItem: barRow
+    bar: root.bar
+    owner: root
+    open: root.opened && root.currentTab === "presets" && root.presetDraft !== null
+    focusTarget: presetName
+    contentWidth: editorPanel.fittedContentWidth(Style.space(420))
+    contentHeight: editorPanel.fittedContentHeight(presetEditor.implicitHeight)
+
+    Flickable {
+      id: editorScroll
+      anchors.fill: parent
+      contentWidth: width
+      contentHeight: presetEditor.implicitHeight
+      clip: true
+      boundsBehavior: Flickable.StopAtBounds
+      flickableDirection: Flickable.VerticalFlick
+      interactive: contentHeight > height
+      QQC.ScrollBar.vertical: QQC.ScrollBar { policy: QQC.ScrollBar.AsNeeded }
+
+      Column {
+        id: presetEditor
+        width: editorScroll.width
+        spacing: Style.space(6)
+        enabled: root.presetWritable
+
+        TextField {
+          id: presetName
+          width: parent.width
+          maximumLength: 48
+          placeholderText: strings.t("preset.name")
+          Accessible.name: placeholderText
+          foreground: Commons.Color.popups.text
+          text: root.presetDraft ? root.presetDraft.name : ""
+          onTextEdited: root.changePreset("name", text)
+          Keys.onEscapePressed: root.presetDraft = null
+        }
+
+        ConfigAction {
+          label: strings.t("preset.cpu")
+          options: root.profiles.map(function(mode) { return { value: mode, label: root.profileLabel(mode) } })
+          value: root.presetDraft ? root.presetDraft.cpu : ""
+          onChanged: function(value) { root.changePreset("cpu", value) }
+        }
+
+        ConfigAction {
+          label: strings.t("preset.gpu")
+          options: root.gpuModes.map(function(mode) { return { value: mode, label: root.gpuModeLabel(mode) } })
+          value: root.presetDraft ? root.presetDraft.gpu || "" : ""
+          usable: root.gpuModesAvailable
+          onChanged: function(value) { root.changePreset("gpu", value) }
+        }
+
+        ConfigToggle {
+          label: strings.t("cpu.turbo")
+          checked: root.presetDraft !== null && root.presetDraft.boost === true
+          usable: root.boostAvailable
+          onToggled: root.changePreset("boost", !checked)
+        }
+
+        ConfigNumber {
+          label: strings.t("preset.screen")
+          value: root.presetDraft ? root.presetDraft.screen || 1 : 1
+          from: 1
+          to: 100
+          usable: root.screenBrightnessAvailable
+          onModified: function(value) { root.changePreset("screen", value) }
+        }
+
+        ConfigNumber {
+          label: strings.t("tlp.overview.keyboardBrightness")
+          value: root.presetDraft ? root.presetDraft.keyboard || 0 : 0
+          to: root.keyboardBrightnessMax
+          usable: root.keyboardBrightnessAvailable
+          onModified: function(value) { root.changePreset("keyboard", value) }
+        }
+
+        Text {
+          textFormat: Text.PlainText
+          text: strings.t("preset.icon")
+          color: Commons.Color.popups.text
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.body
+        }
+
+        Grid {
+          id: iconPicker
+          width: parent.width
+          spacing: Style.space(4)
+          columns: 4
+
+          Repeater {
+            model: root.presetIcons
+            delegate: Button {
+              required property string modelData
+              required property int index
+              width: (iconPicker.width - (iconPicker.columns - 1) * iconPicker.spacing) / iconPicker.columns
+              text: modelData
+              Accessible.name: strings.t("preset.iconNumber").arg(index + 1)
+              active: root.presetDraft !== null && root.presetDraft.icon === modelData
+              bordered: true
+              onClicked: root.changePreset("icon", modelData)
+            }
+          }
+        }
+
+        Text {
+          width: parent.width
+          visible: root.presetError !== ""
+          textFormat: Text.PlainText
+          text: visible ? strings.t(root.presetError) : ""
+          color: Commons.Color.urgent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.bodySmall
+          wrapMode: Text.WordWrap
+        }
+
+        Row {
+          width: parent.width
+          spacing: Style.space(6)
+
+          Button {
+            text: strings.t("preset.save")
+            bordered: true
+            enabled: root.presetDraft !== null && root.presetDraft.name.trim() !== ""
+            onClicked: root.savePreset(false)
+          }
+
+          Button {
+            text: strings.t("preset.cancel")
+            onClicked: {
+              root.presetDraft = null
+              root.presetError = ""
+            }
+          }
+
+          Button {
+            visible: root.presetEditIndex >= 0
+            text: strings.t("preset.delete")
+            onClicked: root.savePreset(true)
+          }
+        }
+      }
+    }
+  }
+
   PopupCard {
     id: card
     anchorItem: barRow
     bar: root.bar
     owner: root
-    open: root.opened
+    open: root.opened && !editorPanel.open
     contentWidth: card.fittedContentWidth(Style.space(420))
     contentHeight: card.fittedContentHeight(contentColumn.implicitHeight)
 
@@ -1632,6 +2015,7 @@ BarWidget {
             { value: "overview", label: strings.t("tlp.tab.overview") },
             { value: "gpu", label: strings.t("tlp.tab.gpu") },
             { value: "cpu", label: strings.t("tlp.tab.cpu") },
+            { value: "presets", label: strings.t("tlp.tab.presets") },
             { value: "advanced", label: strings.t("tlp.tab.advanced") },
             { value: "diagnostics", label: strings.t("tlp.tab.diag") },
             { value: "settings", label: strings.t("tlp.tab.settings") }
@@ -1670,6 +2054,67 @@ BarWidget {
         }
       }
 
+      Column {
+        width: parent.width
+        spacing: Style.space(6)
+        visible: root.currentTab === "presets"
+
+        Repeater {
+          model: root.savedPresets
+          delegate: Row {
+            id: presetRow
+            required property var modelData
+            required property int index
+            width: parent.width
+            spacing: Style.space(6)
+
+            ProfileChoice {
+              width: presetRow.width - editPresetButton.width - presetRow.spacing
+              label: presetRow.modelData.name
+              iconText: presetRow.modelData.icon
+              selected: root.presetShown && root.appliedPreset.name === presetRow.modelData.name
+              enabled: root.presetApplicable
+              onClicked: root.applyPreset(presetRow.modelData)
+            }
+
+            Button {
+              id: editPresetButton
+              anchors.verticalCenter: parent.verticalCenter
+              text: strings.t("preset.edit")
+              enabled: root.presetWritable
+              onClicked: root.editPreset(presetRow.index)
+            }
+          }
+        }
+
+        Text {
+          width: parent.width
+          visible: root.gpuFollowTlp || root.presetBusy || root.presetError !== "" || !root.available
+          textFormat: Text.PlainText
+          text: root.presetBusy ? strings.t("preset.applying")
+            : root.gpuFollowTlp ? strings.t("preset.followTlp")
+            : root.presetError === "" ? strings.t("tlp.unavailable")
+            : root.presetError === "preset.stepFailed"
+              ? strings.t(root.presetError).arg(strings.t(root.failedPresetSetting))
+              : strings.t(root.presetError)
+          color: root.presetError === "" ? Commons.Color.popups.text : Commons.Color.urgent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.bodySmall
+          wrapMode: Text.WordWrap
+        }
+
+        Button {
+          width: parent.width
+          visible: root.presetDraft === null
+          enabled: root.presetWritable && root.savedPresets.length < 40
+          bordered: true
+          text: strings.t("preset.new")
+          onClicked: root.editPreset(-1)
+        }
+
+
+      }
+
       // ---------- Overview: profiles at the top, battery below ----------
       Column {
         width: parent.width
@@ -1697,7 +2142,7 @@ BarWidget {
                 selected: root.activeProfile === modelData
                 foreground: root.foreground
                 fontFamily: root.fontFamily
-                enabled: root.available && !root.switching
+                enabled: root.available && !root.switching && !root.presetBusy
                 onClicked: root.setProfile(modelData)
               }
             }
@@ -1760,7 +2205,7 @@ BarWidget {
               selected: root.gpuMode === modelData
               foreground: root.foreground
               fontFamily: root.fontFamily
-              enabled: root.gpuModesAvailable && !root.gpuSwitching && !root.gpuFollowTlp
+              enabled: root.gpuModesAvailable && root.presetWritable && !root.gpuFollowTlp
               onClicked: root.setGpuMode(modelData)
             }
           }
@@ -1792,7 +2237,7 @@ BarWidget {
           width: parent.width
           label: strings.t("cpu.turbo")
           checked: root.boostEnabled
-          enabled: root.boostAvailable && !root.boostBusy && !root.gpuFollowTlp
+          enabled: root.boostAvailable && !root.boostBusy && !root.gpuFollowTlp && !root.presetBusy
           opacity: enabled ? 1 : 0.55
           foreground: root.foreground
           fontFamily: root.fontFamily
@@ -2103,7 +2548,7 @@ BarWidget {
               selected: root.gpuMode === modelData
               foreground: root.foreground
               fontFamily: root.fontFamily
-              enabled: root.gpuModesAvailable && !root.gpuSwitching && !root.gpuFollowTlp
+              enabled: root.gpuModesAvailable && root.presetWritable && !root.gpuFollowTlp
               onClicked: root.setGpuMode(modelData)
             }
           }
@@ -2183,7 +2628,7 @@ BarWidget {
           label: strings.t("cpu.turbo")
           description: strings.t("cpu.turboHint")
           checked: root.boostEnabled
-          enabled: root.boostAvailable && !root.boostBusy && !root.gpuFollowTlp
+          enabled: root.boostAvailable && !root.boostBusy && !root.gpuFollowTlp && !root.presetBusy
           opacity: enabled ? 1 : 0.55
           foreground: root.foreground
           fontFamily: root.fontFamily

@@ -23,6 +23,10 @@ update the widget immediately over D-Bus.
   the GPU temperature, frequency, and fan speed.
 - **CPU** — the Turbo Boost switch and the CPU temperature, mean frequency, and
   fan speed.
+- **Profile** — create named presets for the CPU power mode, GPU platform
+  profile, Turbo Boost, screen brightness, and keyboard backlight. Choose a
+  bar icon, save the preset, then click its name to apply it. The chosen icon
+  replaces the TLP, GPU, and Turbo icons while the applied settings are active.
 - **Advanced** — automatic management, battery protection with a charge cut-off,
   sleep after inactivity for AC / Battery High / Battery Low, and lid actions.
 - **Diag.** — hibernation readiness (S4 state, swap, resume argument, initramfs
@@ -54,6 +58,11 @@ balanced, performance). It is enabled only when all checks pass:
 
 Otherwise the row is dimmed, not clickable, and a note explains why.
 
+In separate mode, Fluxion saves the last successful GPU choice and restores
+it when the widget loads after login or when another power manager changes the
+platform profile. Choose a GPU mode once to enable this behavior. Selecting
+TLP ownership suspends restoration until separate mode is enabled again.
+
 ### CPU Turbo Boost
 
 The switch reads `/sys/devices/system/cpu/cpufreq/boost` (or Intel's
@@ -63,6 +72,21 @@ session without a password prompt, so the popup stays open. Without the backend,
 the fallback uses `pkexec` and may ask for authentication; a dismissed prompt
 leaves the state unchanged and shows an error. The switch is disabled when the
 CPU exposes neither interface.
+
+The manual Turbo Boost switch applies to the current boot. Saved presets can
+include a Turbo Boost value, which is applied when you select the preset.
+
+### Saved profiles
+
+Open **Profile → New profile** to choose the settings and a bar icon. The
+editor starts with the live settings. Brightness is a percentage and keyboard
+backlight uses the hardware's levels. A preset can be edited or deleted from
+the same tab. Applying presets requires separate GPU and Turbo control.
+
+Fluxion applies the CPU power mode first, then Turbo Boost, both backlights,
+and the GPU platform profile. If a command fails, the tab shows which setting
+failed. After a new login, select the preset again to apply the full set.
+Automatic TLP and brightness rules can still change the live settings.
 
 ### Battery checks
 
@@ -134,7 +158,7 @@ TLP profile** chooses who owns them:
 
 - **Off (separate, default):** `backend/tlp-ownership` empties those six values
   in `/etc/tlp.conf`, so TLP leaves the platform profile and CPU boost alone.
-  The GPU and Turbo controls stay exactly as set.
+  Fluxion restores the saved GPU choice in the desktop session.
 - **On (automatic):** the helper restores TLP's original values from
   `/etc/tlp.conf.before-fluxion` (or the stock defaults when there is
   no backup) and runs `tlp start`. A TLP profile switch then applies TLP's own
@@ -245,11 +269,10 @@ omarchy bar set io.github.kostya1f634.fluxion showWatts true
 - **Left click** — open the popup.
 - **Right click** — switch to the next TLP profile.
 - **Scroll** — step through the TLP profiles.
-- **IPC** — `omarchy-shell io.github.kostya1f634.fluxion toggle|cycle|refresh|showOverview|showGpu|showCpu|showAdvanced|showDiag|showSettings|gpuQuiet|gpuBalanced|gpuPerformance|toggleBoost|toggleChargeLimit|toggleBackend|togglePercentage|toggleWatts|toggleGpuIcon|toggleTurboIcon|sensorInterval <seconds>|setBarOrder <icon,gpu,turbo,watts,percentage>`.
+- **IPC** — `omarchy-shell io.github.kostya1f634.fluxion toggle|cycle|refresh|showOverview|showGpu|showCpu|showPresets|showAdvanced|showDiag|showSettings|gpuQuiet|gpuBalanced|gpuPerformance|toggleBoost|toggleChargeLimit|toggleBackend|togglePercentage|toggleWatts|toggleGpuIcon|toggleTurboIcon|sensorInterval <seconds>|setBarOrder <icon,gpu,turbo,watts,percentage>`.
 
-The active TLP profile is TLP's own, chosen by `tlp-pd`; the widget keeps no
-separate profile setting. The GPU mode is the platform profile, so it follows
-changes made with `asusctl` or `powerprofilesctl` while the popup is open.
+The TLP profile shown in the Overview comes from `tlp-pd`. The Profile tab
+stores named presets and the last manual GPU choice in `~/.config/fluxion.json`.
 
 ## Install
 
