@@ -2069,12 +2069,23 @@ BarWidget {
             spacing: Style.space(6)
 
             ProfileChoice {
+              readonly property var preset: presetRow.modelData
               width: presetRow.width - editPresetButton.width - presetRow.spacing
-              label: presetRow.modelData.name
-              iconText: presetRow.modelData.icon
-              selected: root.presetShown && root.appliedPreset.name === presetRow.modelData.name
+              label: preset.name
+              iconText: preset.icon
+              details: [
+                "CPU · " + root.profileShortLabel(preset.cpu),
+                "GPU · " + (preset.gpu === null ? "—" : root.gpuModeLabel(preset.gpu)),
+                strings.t("cpu.turbo") + " · " + (preset.boost === null ? "—"
+                  : strings.t(preset.boost ? "diag.enabled" : "diag.disabled")),
+                strings.t("tlp.overview.screenBrightness") + " · "
+                  + (preset.screen === null ? "—" : Commons.I18n.formatNumber(preset.screen) + "%"),
+                strings.t("tlp.overview.keyboardBrightness") + " · "
+                  + (preset.keyboard === null ? "—" : Commons.I18n.formatNumber(preset.keyboard))
+              ].join("\n")
+              selected: root.presetShown && root.appliedPreset.name === preset.name
               enabled: root.presetApplicable
-              onClicked: root.applyPreset(presetRow.modelData)
+              onClicked: root.applyPreset(preset)
             }
 
             Button {
@@ -3374,6 +3385,7 @@ BarWidget {
 
     property string label: ""
     property string iconText: ""
+    property string details: ""
     property color iconColor: Commons.Color.accent
     property bool selected: false
     property color foreground: Commons.Color.popups.text
@@ -3381,7 +3393,7 @@ BarWidget {
 
     signal clicked()
 
-    implicitHeight: Style.space(52)
+    implicitHeight: Math.max(Style.space(52), detailsText.implicitHeight + Style.space(12))
     radius: Style.cornerRadius
     color: !choice.enabled ? "transparent"
       : mouse.pressed ? Style.pressedFillFor(choice.foreground, Commons.Color.accent)
@@ -3394,7 +3406,9 @@ BarWidget {
     opacity: choice.enabled ? 1 : 0.55
 
     Column {
-      anchors.centerIn: parent
+      anchors.left: parent.left
+      anchors.right: detailsText.visible ? detailsText.left : parent.right
+      anchors.verticalCenter: parent.verticalCenter
       spacing: Style.space(2)
 
       Text {
@@ -3408,7 +3422,7 @@ BarWidget {
 
       Text {
         anchors.horizontalCenter: parent.horizontalCenter
-        width: choice.width - Style.space(8)
+        width: parent.width - Style.space(8)
         textFormat: Text.PlainText
         text: choice.label
         color: choice.selected ? choice.iconColor : Qt.darker(choice.foreground, 1.3)
@@ -3418,6 +3432,21 @@ BarWidget {
         elide: Text.ElideRight
         horizontalAlignment: Text.AlignHCenter
       }
+    }
+
+    Text {
+      id: detailsText
+      anchors.right: parent.right
+      anchors.rightMargin: Style.space(8)
+      anchors.verticalCenter: parent.verticalCenter
+      width: visible ? Math.round(choice.width * 0.57) : 0
+      visible: choice.details !== ""
+      textFormat: Text.PlainText
+      text: choice.details
+      color: choice.foreground
+      font.family: choice.fontFamily
+      font.pixelSize: Style.font.caption
+      wrapMode: Text.Wrap
     }
 
     MouseArea {
@@ -3431,6 +3460,7 @@ BarWidget {
 
     Accessible.role: Accessible.Button
     Accessible.name: choice.label
+    Accessible.description: choice.details
     Accessible.onPressAction: choice.clicked()
   }
 
