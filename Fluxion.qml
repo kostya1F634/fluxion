@@ -58,6 +58,7 @@ BarWidget {
   readonly property bool presetBusy: pendingPreset !== null
   readonly property var presetIcons: ["󰓅", "󰌪", "󰉁", "󰊴", "󰃠", "󰌢", "󰤄", "󰂄"]
   readonly property var savedPresets: root.readPresets(root.powerConfig.savedPresets)
+  readonly property var orderedPresetIndexes: root.orderPresets(root.savedPresets)
   readonly property string manualGpuMode: root.gpuModes.indexOf(root.powerConfig.manualGpuMode) >= 0
     ? root.powerConfig.manualGpuMode : ""
   readonly property bool presetWritable: root.powerConfigLoaded && !root.configBusy
@@ -990,6 +991,17 @@ BarWidget {
         && (preset.screen === null || (Number.isInteger(preset.screen) && preset.screen >= 1 && preset.screen <= 100))
         && (preset.keyboard === null || (Number.isInteger(preset.keyboard)
           && preset.keyboard >= 0 && preset.keyboard <= 2147483647))
+    })
+  }
+
+  function orderPresets(presets) {
+    return presets.map(function(preset, index) { return index }).sort(function(left, right) {
+      var a = presets[left]
+      var b = presets[right]
+      var cpuOrder = root.profiles.indexOf(a.cpu) - root.profiles.indexOf(b.cpu)
+      var gpuOrder = Math.max(0, root.gpuModes.indexOf(a.gpu)) - Math.max(0, root.gpuModes.indexOf(b.gpu))
+      var boostOrder = Number(a.boost === true) - Number(b.boost === true)
+      return cpuOrder || gpuOrder || boostOrder || left - right
     })
   }
 
@@ -2073,16 +2085,16 @@ BarWidget {
         visible: root.currentTab === "presets"
 
         Repeater {
-          model: root.savedPresets
+          model: root.orderedPresetIndexes
           delegate: Row {
             id: presetRow
-            required property var modelData
-            required property int index
+            required property int modelData
+            readonly property var preset: root.savedPresets[modelData]
             width: parent.width
             spacing: Style.space(6)
 
             ProfileChoice {
-              readonly property var preset: presetRow.modelData
+              readonly property var preset: presetRow.preset
               width: presetRow.width - editPresetButton.width - presetRow.spacing
               label: preset.name
               iconText: preset.icon
@@ -2098,7 +2110,7 @@ BarWidget {
               ].join("\n")
               selected: root.presetShown && root.appliedPreset.name === preset.name
               enabled: root.presetApplicable
-              onClicked: root.applyPreset(root.savedPresets[presetRow.index])
+              onClicked: root.applyPreset(presetRow.preset)
             }
 
             Button {
@@ -2106,7 +2118,7 @@ BarWidget {
               anchors.verticalCenter: parent.verticalCenter
               text: strings.t("preset.edit")
               enabled: root.presetWritable
-              onClicked: root.editPreset(presetRow.index)
+              onClicked: root.editPreset(presetRow.modelData)
             }
           }
         }

@@ -84,6 +84,9 @@ editor starts with the live settings. Brightness is a percentage and keyboard
 backlight uses the hardware's levels. A preset can be edited or deleted from
 the same tab. Applying presets requires separate GPU and Turbo control.
 
+The list shows presets from lowest to highest performance. It compares the
+CPU power mode first, then the GPU profile, then whether Turbo Boost is enabled.
+
 Fluxion applies the CPU power mode first, then Turbo Boost, both backlights,
 and the GPU platform profile. If a command fails, the tab shows which setting
 failed. After a new login, select the preset again to apply the full set.
