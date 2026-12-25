@@ -76,10 +76,6 @@ BarWidget {
     && root.appliedPreset.cpu === root.activeProfile
     && (root.appliedPreset.gpu === null || root.appliedPreset.gpu === root.gpuMode)
     && (root.appliedPreset.boost === null || (root.boostAvailable && root.appliedPreset.boost === root.boostEnabled))
-    && (root.appliedPreset.screen === null || (root.screenBrightnessAvailable
-      && Math.abs(root.appliedPreset.screen - root.screenBrightnessPercent) <= root.screenBrightnessTolerance))
-    && (root.appliedPreset.keyboard === null || (root.keyboardBrightnessAvailable
-      && root.appliedPreset.keyboard === root.keyboardBrightnessLevel))
   // Advanced: the shared Omarchy Power Manager config and its backend.
   property var powerConfig: ({})
   property var editConfig: ({})
@@ -214,7 +210,6 @@ BarWidget {
   // hardware brightness keys and the sliders stay in agreement.
   property bool screenBrightnessAvailable: false
   property int screenBrightnessPercent: 0
-  property int screenBrightnessTolerance: 1
   property bool keyboardBrightnessAvailable: false
   property int keyboardBrightnessLevel: 0
   property int keyboardBrightnessMax: 0
@@ -222,6 +217,7 @@ BarWidget {
   property bool brightnessRefreshPending: false
   property bool screenBrightnessBusy: false
   property bool keyboardBrightnessBusy: false
+  property int keyboardBrightnessRevision: 0
   property int pendingScreenBrightness: -1
   property int pendingKeyboardBrightness: -1
   readonly property int keyboardBrightnessPercent: root.keyboardBrightnessMax > 0
@@ -494,11 +490,12 @@ BarWidget {
       root.brightnessRefreshPending = true
       return
     }
+    brightnessStatusProc.keyboardRevision = root.keyboardBrightnessRevision
     brightnessStatusProc.command = ["bash", root.brightnessScript, "status"]
     brightnessStatusProc.running = true
   }
 
-  function applyBrightness(raw) {
+  function applyBrightness(raw, keyboardRevision) {
     var screenOk = false
     var keyboardOk = false
     var screenPercent = 0
@@ -512,7 +509,6 @@ BarWidget {
         var current = Number(fields[3])
         if (isFinite(max) && max > 0) {
           screenOk = true
-          root.screenBrightnessTolerance = Math.ceil(100 / max)
           screenPercent = Number(fields[2])
           if (!isFinite(screenPercent)) screenPercent = current * 100 / max
           screenPercent = Math.max(0, Math.min(100, Math.round(screenPercent)))
@@ -532,7 +528,9 @@ BarWidget {
     root.screenBrightnessPercent = screenPercent
     root.keyboardBrightnessAvailable = keyboardOk
     root.keyboardBrightnessMax = keyboardMax
-    root.keyboardBrightnessLevel = keyboardLevel
+    // A status read can finish after a newer keyboard write has started or completed.
+    if (!root.keyboardBrightnessBusy && keyboardRevision === root.keyboardBrightnessRevision)
+      root.keyboardBrightnessLevel = keyboardLevel
   }
 
   function startScreenBrightness(percent) {
@@ -568,6 +566,7 @@ BarWidget {
   function startKeyboardBrightness(level) {
     root.brightnessError = false
     root.keyboardBrightnessBusy = true
+    root.keyboardBrightnessRevision += 1
     keyboardBrightnessProc.command = ["bash", root.brightnessScript, "set-keyboard", String(level)]
     keyboardBrightnessProc.running = true
   }
@@ -584,13 +583,16 @@ BarWidget {
   }
 
   function finishKeyboardBrightness(exitCode) {
-    root.keyboardBrightnessBusy = false
+    root.keyboardBrightnessRevision += 1
     if (exitCode !== 0) root.brightnessError = true
     if (root.pendingKeyboardBrightness >= 0) {
-      var next = root.pendingKeyboardBrightness
-      root.pendingKeyboardBrightness = -1
-      Qt.callLater(function() { root.startKeyboardBrightness(next) })
-    } else if (exitCode === 0) {
+      Qt.callLater(function() {
+        var next = root.pendingKeyboardBrightness
+        root.pendingKeyboardBrightness = -1
+        root.startKeyboardBrightness(next)
+      })
+    } else {
+      root.keyboardBrightnessBusy = false
       root.refreshBrightness()
     }
   }
@@ -1571,10 +1573,11 @@ BarWidget {
 
   Process {
     id: brightnessStatusProc
+    property int keyboardRevision: 0
     command: ["bash", root.brightnessScript, "status"]
     stdout: StdioCollector {
       waitForEnd: true
-      onStreamFinished: root.applyBrightness(text)
+      onStreamFinished: root.applyBrightness(text, brightnessStatusProc.keyboardRevision)
     }
     onExited: function(exitCode) {
       if (root.brightnessRefreshPending) {
@@ -1594,14 +1597,13 @@ BarWidget {
     onExited: function(exitCode) { root.finishKeyboardBrightness(exitCode) }
   }
 
-  // Follow hardware brightness keys while the Overview is open.
+  // Follow hardware brightness keys in the Overview and profile editor.
   Timer {
     id: brightnessTimer
     interval: root.sensorInterval * 1000
     repeat: true
     triggeredOnStart: true
-    running: (root.opened && (root.currentTab === "overview" || root.currentTab === "presets"))
-      || root.appliedPreset !== null
+    running: root.opened && (root.currentTab === "overview" || root.currentTab === "presets")
     onTriggered: root.refreshBrightness()
   }
 
@@ -1892,7 +1894,16 @@ BarWidget {
           onToggled: root.changePreset("boost", !checked)
         }
 
+        ConfigToggle {
+          id: changePresetScreen
+          label: strings.t("preset.changeScreen")
+          checked: root.presetDraft !== null && root.presetDraft.screen !== null
+          usable: checked || root.screenBrightnessAvailable
+          onToggled: root.changePreset("screen", checked ? null : Math.max(1, root.screenBrightnessPercent))
+        }
+
         ConfigNumber {
+          visible: changePresetScreen.checked
           label: strings.t("preset.screen")
           value: root.presetDraft ? root.presetDraft.screen || 1 : 1
           from: 1
@@ -1901,7 +1912,16 @@ BarWidget {
           onModified: function(value) { root.changePreset("screen", value) }
         }
 
+        ConfigToggle {
+          id: changePresetKeyboard
+          label: strings.t("preset.changeKeyboard")
+          checked: root.presetDraft !== null && root.presetDraft.keyboard !== null
+          usable: checked || root.keyboardBrightnessAvailable
+          onToggled: root.changePreset("keyboard", checked ? null : root.keyboardBrightnessLevel)
+        }
+
         ConfigNumber {
+          visible: changePresetKeyboard.checked
           label: strings.t("tlp.overview.keyboardBrightness")
           value: root.presetDraft ? root.presetDraft.keyboard || 0 : 0
           to: root.keyboardBrightnessMax
@@ -2086,27 +2106,29 @@ BarWidget {
 
         Repeater {
           model: root.orderedPresetIndexes
-          delegate: Row {
+          delegate: Item {
             id: presetRow
             required property int modelData
             readonly property var preset: root.savedPresets[modelData]
             width: parent.width
-            spacing: Style.space(6)
+            implicitHeight: presetChoice.implicitHeight
 
             ProfileChoice {
+              id: presetChoice
               readonly property var preset: presetRow.preset
-              width: presetRow.width - editPresetButton.width - presetRow.spacing
+              anchors.fill: parent
               label: preset.name
               iconText: preset.icon
+              detailsInset: editPresetButton.width + Style.space(4)
               details: [
                 "CPU · " + root.profileShortLabel(preset.cpu),
                 "GPU · " + (preset.gpu === null ? "—" : root.gpuModeLabel(preset.gpu)),
                 strings.t("cpu.turbo") + " · " + (preset.boost === null ? "—"
                   : strings.t(preset.boost ? "diag.enabled" : "diag.disabled")),
                 strings.t("tlp.overview.screenBrightness") + " · "
-                  + (preset.screen === null ? "—" : Commons.I18n.formatNumber(preset.screen) + "%"),
+                  + (preset.screen === null ? strings.t("preset.unchanged") : Commons.I18n.formatNumber(preset.screen) + "%"),
                 strings.t("tlp.overview.keyboardBrightness") + " · "
-                  + (preset.keyboard === null ? "—" : Commons.I18n.formatNumber(preset.keyboard))
+                  + (preset.keyboard === null ? strings.t("preset.unchanged") : Commons.I18n.formatNumber(preset.keyboard))
               ].join("\n")
               selected: root.presetShown && root.appliedPreset.name === preset.name
               enabled: root.presetApplicable
@@ -2115,8 +2137,18 @@ BarWidget {
 
             Button {
               id: editPresetButton
-              anchors.verticalCenter: parent.verticalCenter
-              text: strings.t("preset.edit")
+              anchors.top: parent.top
+              anchors.right: parent.right
+              anchors.margins: Style.space(4)
+              width: Style.space(30)
+              height: width
+              horizontalPadding: 0
+              verticalPadding: 0
+              iconText: "󰒓"
+              tooltipText: strings.t("preset.edit")
+              Accessible.name: tooltipText
+              foreground: Commons.Color.popups.text
+              focusable: true
               enabled: root.presetWritable
               onClicked: root.editPreset(presetRow.modelData)
             }
@@ -2537,7 +2569,6 @@ BarWidget {
               integer: true
               tickCount: Math.min(11, root.keyboardBrightnessMax + 1)
               value: root.keyboardBrightnessLevel
-              onMoved: function(value) { root.keyboardBrightnessLevel = Math.round(value) }
               onReleased: function(value) { root.commitKeyboardBrightness(value) }
             }
           }
@@ -3421,6 +3452,7 @@ BarWidget {
     property string label: ""
     property string iconText: ""
     property string details: ""
+    property real detailsInset: 0
     property color iconColor: Commons.Color.accent
     property bool selected: false
     property color foreground: Commons.Color.popups.text
@@ -3472,7 +3504,7 @@ BarWidget {
     Text {
       id: detailsText
       anchors.right: parent.right
-      anchors.rightMargin: Style.space(8)
+      anchors.rightMargin: Style.space(8) + choice.detailsInset
       anchors.verticalCenter: parent.verticalCenter
       width: visible ? Math.round(choice.width * 0.57) : 0
       visible: choice.details !== ""

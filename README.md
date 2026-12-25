@@ -81,8 +81,11 @@ include a Turbo Boost value, which is applied when you select the preset.
 
 Open **Profile → New profile** to choose the settings and a bar icon. The
 editor starts with the live settings. Brightness is a percentage and keyboard
-backlight uses the hardware's levels. A preset can be edited or deleted from
-the same tab. Applying presets requires separate GPU and Turbo control.
+backlight uses the hardware's levels. Each has a separate switch in the
+editor. Turn a switch off to keep that brightness at its current level when
+applying the preset. The active profile icon stays visible when either
+brightness changes. Use the gear on a preset card to edit or delete it.
+Applying presets requires separate GPU and Turbo control.
 
 The list shows presets from lowest to highest performance. It compares the
 CPU power mode first, then the GPU profile, then whether Turbo Boost is enabled.
