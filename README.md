@@ -16,7 +16,7 @@ update the widget immediately over D-Bus.
 
 ## Tabs
 
-- **Overview** — the TLP profile row at the top, then the GPU mode row and the
+- **Overview** — a row of saved profile icons above the TLP modes, then the GPU mode row and the
   Turbo Boost switch, then the battery readings, and the screen and keyboard
   backlight sliders.
 - **GPU** — the AMD platform profile switch (quiet, balanced, performance) and

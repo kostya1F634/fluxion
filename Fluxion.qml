@@ -54,8 +54,11 @@ BarWidget {
   property int presetStep: 0
   property string presetError: ""
   property string failedPresetSetting: ""
-  property bool restorePresetPopup: false
+  property string restorePresetTab: ""
   readonly property bool presetBusy: pendingPreset !== null
+  readonly property string presetStatusText: root.presetBusy ? strings.t("preset.applying")
+    : root.presetError === "preset.stepFailed" ? strings.t(root.presetError).arg(strings.t(root.failedPresetSetting))
+    : root.presetError !== "" ? strings.t(root.presetError) : ""
   readonly property var presetIcons: ["󰓅", "󰌪", "󰉁", "󰊴", "󰃠", "󰌢", "󰤄", "󰂄"]
   readonly property var savedPresets: root.readPresets(root.powerConfig.savedPresets)
   readonly property var orderedPresetIndexes: root.orderPresets(root.savedPresets)
@@ -1075,7 +1078,7 @@ BarWidget {
 
     root.presetError = ""
     root.showAppliedPreset(null)
-    root.restorePresetPopup = root.opened
+    root.restorePresetTab = root.opened ? root.currentTab : ""
     root.pendingPreset = preset
     root.presetSteps = steps
     root.presetStep = 0
@@ -1098,8 +1101,8 @@ BarWidget {
     root.presetError = error
     root.pendingPreset = null
     root.presetSteps = []
-    if (root.restorePresetPopup && !root.opened) root.openTab("presets")
-    root.restorePresetPopup = false
+    if (root.restorePresetTab !== "" && !root.opened) root.openTab(root.restorePresetTab)
+    root.restorePresetTab = ""
     root.refreshProfile()
     root.refreshStats()
     root.refreshBrightness()
@@ -2165,12 +2168,8 @@ BarWidget {
           width: parent.width
           visible: root.gpuFollowTlp || root.presetBusy || root.presetError !== "" || !root.available
           textFormat: Text.PlainText
-          text: root.presetBusy ? strings.t("preset.applying")
-            : root.gpuFollowTlp ? strings.t("preset.followTlp")
-            : root.presetError === "" ? strings.t("tlp.unavailable")
-            : root.presetError === "preset.stepFailed"
-              ? strings.t(root.presetError).arg(strings.t(root.failedPresetSetting))
-              : strings.t(root.presetError)
+          text: root.gpuFollowTlp ? strings.t("preset.followTlp")
+            : root.presetStatusText !== "" ? root.presetStatusText : strings.t("tlp.unavailable")
           color: root.presetError === "" ? Commons.Color.popups.text : Commons.Color.urgent
           font.family: root.fontFamily
           font.pixelSize: Style.font.bodySmall
@@ -2194,6 +2193,47 @@ BarWidget {
         width: parent.width
         spacing: Style.space(10)
         visible: root.currentTab === "overview"
+
+        Flickable {
+          width: parent.width
+          height: overviewPresets.implicitHeight + (interactive ? Style.space(6) : 0)
+          contentWidth: overviewPresets.implicitWidth
+          contentHeight: height
+          visible: root.orderedPresetIndexes.length > 0
+          interactive: contentWidth > width
+          clip: true
+          boundsBehavior: Flickable.StopAtBounds
+          flickableDirection: Flickable.HorizontalFlick
+          QQC.ScrollBar.horizontal: QQC.ScrollBar { policy: QQC.ScrollBar.AsNeeded }
+
+          Row {
+            id: overviewPresets
+            spacing: Style.space(6)
+
+            Repeater {
+              model: root.orderedPresetIndexes
+
+              Button {
+                required property int modelData
+                readonly property var preset: root.savedPresets[modelData]
+                width: Style.space(36)
+                height: width
+                horizontalPadding: 0
+                verticalPadding: 0
+                iconText: preset.icon
+                tooltipText: preset.name
+                Accessible.name: preset.name
+                foreground: Commons.Color.popups.text
+                fontFamily: root.fontFamily
+                selected: root.presetShown && root.appliedPreset.name === preset.name
+                bordered: true
+                focusable: true
+                enabled: root.presetApplicable
+                onClicked: root.applyPreset(preset)
+              }
+            }
+          }
+        }
 
         Column {
           width: parent.width
@@ -2221,6 +2261,17 @@ BarWidget {
               }
             }
           }
+        }
+
+        Text {
+          width: parent.width
+          visible: root.presetStatusText !== ""
+          textFormat: Text.PlainText
+          text: root.presetStatusText
+          color: root.presetError === "" ? Commons.Color.popups.text : Commons.Color.urgent
+          font.family: root.fontFamily
+          font.pixelSize: Style.font.caption
+          wrapMode: Text.WordWrap
         }
 
         Text {
