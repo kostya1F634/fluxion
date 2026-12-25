@@ -571,9 +571,10 @@ BarWidget {
     keyboardBrightnessProc.running = true
   }
 
-  function commitKeyboardBrightness(value) {
+  function setKeyboardBrightness(value) {
     if (root.presetBusy || !root.keyboardBrightnessAvailable || root.keyboardBrightnessMax <= 0) return
     var level = Math.max(0, Math.min(root.keyboardBrightnessMax, Math.round(Number(value) || 0)))
+    if (level === root.keyboardBrightnessLevel && !root.brightnessError) return
     root.keyboardBrightnessLevel = level
     if (root.keyboardBrightnessBusy) {
       root.pendingKeyboardBrightness = level
@@ -1244,7 +1245,7 @@ BarWidget {
   }
 
   function open() {
-    root.openTab(root.presetShown ? "presets" : "overview")
+    root.openTab("overview")
   }
 
   function close() {
@@ -1255,6 +1256,11 @@ BarWidget {
   function toggle() {
     if (root.opened) root.close()
     else root.open()
+  }
+
+  function toggleTab(tab) {
+    if (root.opened && root.currentTab === tab) root.close()
+    else root.openTab(tab)
   }
 
   // Ask tlp-pd for the active profile. Skipped while a query is in flight;
@@ -1437,7 +1443,7 @@ BarWidget {
       tooltipText: root.tooltipText
       onPressed: function(mouseButton) {
         if (mouseButton === Qt.RightButton) root.cycleStep(1)
-        else root.toggle()
+        else root.toggleTab(root.showPresetIcon ? "presets" : "overview")
       }
       onWheelMoved: function(delta) {
         if (delta !== 0) root.cycleStep(delta > 0 ? 1 : -1)
@@ -2569,7 +2575,7 @@ BarWidget {
               integer: true
               tickCount: Math.min(11, root.keyboardBrightnessMax + 1)
               value: root.keyboardBrightnessLevel
-              onReleased: function(value) { root.commitKeyboardBrightness(value) }
+              onMoved: function(value) { root.setKeyboardBrightness(value) }
             }
           }
 
@@ -3540,6 +3546,9 @@ BarWidget {
     property real textRotation: 0
 
     visible: text !== ""
+    Accessible.role: Accessible.Button
+    Accessible.name: text
+    Accessible.onPressAction: root.toggleTab("overview")
 
     Text {
       id: barLabel
@@ -3562,7 +3571,7 @@ BarWidget {
       onExited: if (root.bar) root.bar.hideTooltip(root)
       onClicked: function(mouse) {
         if (mouse.button === Qt.RightButton) root.cycleStep(1)
-        else root.toggle()
+        else root.toggleTab("overview")
       }
       onWheel: function(wheel) {
         if (wheel.angleDelta.y !== 0) root.cycleStep(wheel.angleDelta.y > 0 ? 1 : -1)

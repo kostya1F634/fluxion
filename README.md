@@ -273,7 +273,8 @@ omarchy bar set io.github.kostya1f634.fluxion showWatts true
 
 ## Usage
 
-- **Left click** — open the popup.
+- **Left click** — open Profile from the active preset icon, or Overview
+  from the TLP icon, power draw or battery percentage.
 - **Right click** — switch to the next TLP profile.
 - **Scroll** — step through the TLP profiles.
 - **IPC** — `omarchy-shell io.github.kostya1f634.fluxion toggle|cycle|refresh|showOverview|showGpu|showCpu|showPresets|showAdvanced|showDiag|showSettings|gpuQuiet|gpuBalanced|gpuPerformance|toggleBoost|toggleChargeLimit|toggleBackend|togglePercentage|toggleWatts|toggleGpuIcon|toggleTurboIcon|sensorInterval <seconds>|setBarOrder <icon,gpu,turbo,watts,percentage>`.
